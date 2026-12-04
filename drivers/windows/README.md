@@ -2,7 +2,7 @@
 
 Controlador **solo de captura**: crea `OscumaAudio Microphone` para que las aplicaciones de Windows reciban el micrófono del teléfono. No crea altavoces ni una salida virtual. El audio PC → teléfono continúa usando la captura WASAPI de la aplicación.
 
-Esta carpeta contiene código de controlador, preparación reproducible de fuentes y compilación WDK. **El código todavía requiere compilación Windows y validación real con PortCls, dispositivos y aplicaciones.** Un artefacto marcado `unsigned` es de desarrollo; el instalador de producción lo rechaza. No se presenta como controlador instalado, firmado, certificado o ya probado en Discord.
+Esta carpeta contiene código de controlador, preparación reproducible de fuentes y compilación WDK. La [compilación nativa x64 de `8fee347`](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47244287795) generó el `.sys` y completó InfVerif e Inf2Cat; se verificaron los hashes del manifiesto del paquete. **Todavía requiere firma de distribución y validación real con PortCls, dispositivos y aplicaciones.** El artefacto `unsigned` es de desarrollo y el instalador de producción lo rechaza. No se presenta como controlador instalado, firmado, certificado o ya probado en Discord.
 
 ## Componentes
 
@@ -28,6 +28,7 @@ Desde la raíz del repositorio, con Python 3.10 o posterior:
 python drivers/windows/prepare.py
 g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -g -Idrivers/windows/src drivers/windows/tests/ring_tests.cpp -o /tmp/oscuma-driver-core
 /tmp/oscuma-driver-core
+python drivers/windows/tests/lifecycle_tests.py
 ```
 
 La preparación descarga alrededor de 1.8 MB, sin el SDK, y verifica el contenido antes de aplicar cambios. Para reutilizar un checkout local del mismo commit:
@@ -37,6 +38,8 @@ python drivers/windows/prepare.py --upstream /ruta/a/Windows-driver-samples
 ```
 
 Las pruebas cubren ABI, longitudes malformadas, alineación de muestras, 5000 paquetes con dos lectores, múltiples vueltas del anillo, desbordamiento, lector nuevo, silencio por falta de datos, invalidación al silenciar y propiedad/renovación/vencimiento de sesión. No sustituyen pruebas de controlador en Windows. El directorio `.build/` es generado.
+
+`lifecycle_tests.py` extrae los cuerpos preparados de las dos asignaciones DMA y del destructor, los compila con g++ y ASan/UBSan en un directorio temporal y ejecuta ocho casos de éxito/fallo más la comprobación del orden de cierre. Usa sustitutos de las API para provocar MDL parciales y fallos de mapeo; no ejecuta el kernel ni comprueba IRQL o concurrencia real. Si el entorno ejecuta bajo `ptrace` y LeakSanitizer no puede iniciarse, se puede usar `ASAN_OPTIONS=detect_leaks=0` en esa ejecución; las comprobaciones de direcciones y comportamiento indefinido siguen activas.
 
 ## Compilación nativa
 
@@ -61,6 +64,8 @@ UNSIGNED-DEVELOPMENT.txt
 `InfVerif` comprueba el INF y `Inf2Cat` genera un catálogo **sin firma** para Windows 10 2004+ y Windows 11 x64. El INF usa `ROOT\OSCUMAAUDIO_MICROPHONE`, clase Media `{4d36e96c-e325-11ce-bfc1-08002be10318}` y servicio `OscumaAudioMicrophone`. KMDF mínimo 1.31; no se compila ARM64 en este paso.
 
 El archivo `.inx` no tiene sustituciones pendientes de arquitectura o KMDF. El script copia su contenido revisado al INF final. El proyecto selecciona explícitamente el `StampInf` x64 del paquete WDK restaurado: esa versión de NuGet no contiene una herramienta `StampInf` x86 y la selección automática falla con un host MSBuild x86. Se comprueba que la herramienta exista antes de compilar; no se omite el procesamiento de INF. El `.binlog` de MSBuild queda en `artifacts/build.binlog`. El código original de procesamiento de reproducción permanece en clases compartidas de SysVAD por compatibilidad de interfaces, pero no se registra ni anuncia ninguna salida ni pin de reproducción utilizable.
+
+El derivado mantiene el objetivo mínimo Windows 10 2004. La preparación excluye funciones de postura, grupos de recursos, JackDescription3 y el modo far-field que el micrófono fijo no registra y que requieren tipos posteriores del SDK; también protege las ramas sideband que no se habilitan en este proyecto. Los enteros de la ABI usan tipos del WDK bajo `/kernel` y `stdint.h` únicamente en las pruebas portables, evitando mezclar la CRT de aplicaciones con la del controlador.
 
 ## Protocolo con la aplicación
 

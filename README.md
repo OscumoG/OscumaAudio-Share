@@ -1,6 +1,6 @@
 # OscumaAudio Share
 
-**v0.1.0-alpha.3 · Windows + Android · audio en ambas direcciones**
+**v0.1.0-alpha.4 · Windows + Android · audio en ambas direcciones**
 
 Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, el proyecto incorpora una entrada propia: **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 
@@ -20,6 +20,7 @@ La voz no tiene que pasar por una salida de reproducción para llegar a la entra
 
 - Aplicación Windows en C#/.NET 8 y APK Android nativo, desde Android 8.0 (API 26).
 - Controles independientes de micrófono y audio PC, **Activar ambos** y **Pausar todo**.
+- Niveles ajustables durante la sesión, restablecimiento al 100 % y preferencias locales para la siguiente apertura.
 - Captura, entrega de audio, recepción de red y envío de red en trabajadores independientes.
 - TLS con certificado fijado por huella SHA-256 y código aleatorio por sesión; sin cuentas ni servidores externos.
 - PCM de 48 kHz y 16 bits: mono hacia Windows y estéreo hacia Android.
@@ -39,7 +40,7 @@ La voz no tiene que pasar por una salida de reproducción para llegar a la entra
 
 Cuando esté disponible e instalado el paquete firmado de OscumaAudio Microphone:
 
-1. Pulsa **Comprobar micrófono** en Windows y confirma que aparece como compatible.
+1. Pulsa **Actualizar dispositivos** en Windows y confirma que el micrófono aparece como compatible.
 2. En Discord, el juego u otra aplicación, elige **OscumaAudio Microphone** como entrada. Mantén la salida de Windows en tus altavoces o auriculares habituales.
 3. Conecta Android como se indica arriba y pulsa **Activar ambos** en Windows y **Activar micrófono + audio del PC** en Android. Autoriza el micrófono cuando Android lo solicite.
 4. Apaga cualquier dirección para dejar funcionando la otra. **Pausar todo** conserva la conexión.
@@ -56,6 +57,21 @@ Para probar la llegada de voz mientras el controlador no está disponible, activ
 Cada dirección se activa únicamente cuando la habilitan ambos extremos. Un interruptor habilitado puede aparecer como «esperando permiso en Windows» si el PC aún no autorizó esa dirección.
 
 Para cerrar la sesión, pulsa **Desconectar** en Android, su notificación, o **Detener y desconectar** en Windows. Quitar la tarea Android de aplicaciones recientes también detiene la sesión.
+
+### Ajustar niveles y conservar preferencias
+
+Los deslizadores muestran su porcentaje y se pueden ajustar sin desconectar ni reiniciar los dispositivos de audio. Todos comienzan al 100 %; **Restablecer niveles** devuelve los dos controles de esa aplicación al 100 %.
+
+| Aplicación | Control | Rango | Afecta a |
+|---|---|---|---|
+| Android | Ganancia del micrófono | 0–200 % | La voz enviada a Windows, incluida su entrada propia y el monitor |
+| Android | Volumen del audio del PC | 0–100 % | La reproducción del PC en el teléfono |
+| Windows | Nivel enviado al teléfono | 0–100 % | El audio capturado del PC que se transmite |
+| Windows | Volumen para escucharme en el PC | 0–100 % | Solo el monitor opcional de voz; no modifica la entrada propia |
+
+El **0 % silencia la señal**, pero mantiene la dirección habilitada. Para detener la captura y liberar sus dispositivos, usa el interruptor del micrófono o del audio PC. La ganancia del micrófono al 200 % duplica la amplitud y satura en los límites de PCM16; una voz fuerte puede recortarse y distorsionarse.
+
+Windows recuerda dispositivos seleccionados, puerto, modo de captura y niveles. Android recuerda dirección, puerto, opción de eco y niveles. No se guardan los interruptores de transmisión, la activación del monitor ni el código de emparejamiento. Abrir una sesión nueva siempre requiere habilitar sus direcciones. Al rotar Android o volver a su pantalla, los controles reflejan la sesión y los niveles actuales del servicio.
 
 ### Monitorización y eco
 
@@ -108,4 +124,4 @@ Consulta [las pruebas y sus límites](docs/testing.md). GitHub Actions construye
 
 Lee [la arquitectura](docs/architecture.md), [el protocolo de red](docs/protocol.md) y [el registro de cambios](CHANGELOG.md).
 
-Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles en hardware; Wi-Fi Direct/USB nativos; Opus, sincronización de relojes y ajustes DSP; perfiles/configuración extensa; instalador final y Linux. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.
+Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles en hardware; Wi-Fi Direct/USB nativos; Opus, sincronización de relojes y DSP avanzado; perfiles/configuración extensa; instalador final y Linux. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.

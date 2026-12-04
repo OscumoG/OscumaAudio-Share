@@ -16,7 +16,11 @@ import java.util.function.Consumer;
 /** All AudioRecord/AudioTrack access is confined to the owning audio worker. */
 final class AndroidAudio implements AudioDevices {
     private final Context context;
-    AndroidAudio(Context context) { this.context = context.getApplicationContext(); }
+    private final AudioLevels levels;
+    AndroidAudio(Context context, AudioLevels levels) {
+        this.context = context.getApplicationContext();
+        this.levels = java.util.Objects.requireNonNull(levels, "levels");
+    }
 
     static boolean hasEchoCanceler() {
         try { return AcousticEchoCanceler.isAvailable(); }
@@ -63,6 +67,8 @@ final class AndroidAudio implements AudioDevices {
                 @Override public int read(short[] samples) throws IOException {
                     int result = record.read(samples, 0, samples.length, AudioRecord.READ_NON_BLOCKING);
                     if (result < 0) throw new IOException("AudioRecord: " + result);
+                    // Only the samples returned by this read belong to the current block.
+                    PcmGain.apply(samples, 0, result, levels.snapshot().microphonePercent);
                     return result;
                 }
                 @Override public void close() {
@@ -91,9 +97,18 @@ final class AndroidAudio implements AudioDevices {
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
         try {
             if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new IOException("No se pudo abrir la salida");
+            int initialVolume = levels.snapshot().playbackPercent;
+            setTrackVolume(track, initialVolume);
             track.play();
             return new Speaker() {
+                private int appliedVolume = initialVolume;
                 @Override public int write(byte[] pcm, int offset, int count) throws IOException {
+                    int requestedVolume = levels.snapshot().playbackPercent;
+                    if (requestedVolume != appliedVolume) {
+                        // Native AudioTrack calls stay on the playback worker, even for live UI edits.
+                        setTrackVolume(track, requestedVolume);
+                        appliedVolume = requestedVolume;
+                    }
                     int written = track.write(pcm, offset, count, AudioTrack.WRITE_NON_BLOCKING);
                     if (written < 0) throw new IOException("AudioTrack: " + written);
                     return written;
@@ -105,5 +120,10 @@ final class AndroidAudio implements AudioDevices {
                 }
             };
         } catch (IOException | RuntimeException e) { track.release(); throw e; }
+    }
+
+    private static void setTrackVolume(AudioTrack track, int percent) throws IOException {
+        if (track.setVolume(percent / 100f) != AudioTrack.SUCCESS)
+            throw new IOException("No se pudo ajustar el volumen del audio del PC");
     }
 }

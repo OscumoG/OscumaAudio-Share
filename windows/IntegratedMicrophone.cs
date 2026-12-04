@@ -28,7 +28,7 @@ internal static class IntegratedMicrophone
             return new(false, false, "El micrófono integrado requiere Windows.", null);
         List<string> paths;
         try { paths = FindOwnedFilters(); }
-        catch (Exception e) when (e is IOException or Win32Exception)
+        catch (Exception e) when (e is IOException or InvalidDataException or Win32Exception)
         {
             return new(false, false, "No se pudo comprobar el controlador de micrófono: " + e.Message, null);
         }
@@ -51,7 +51,7 @@ internal static class IntegratedMicrophone
                     ? "Micrófono de OscumaAudio compatible; hay una sesión de audio activa."
                     : "Micrófono de OscumaAudio listo: 48 kHz, mono, 16 bits.", path);
             }
-            catch (Exception e) when (e is IOException or Win32Exception)
+            catch (Exception e) when (e is IOException or InvalidDataException or Win32Exception)
             {
                 // SysVAD también publica filtros de topología sin esta propiedad.
                 // Solo se considera compatible el filtro que responde la ABI completa.

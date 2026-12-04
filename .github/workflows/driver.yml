@@ -25,6 +25,8 @@ jobs:
           python-version: '3.12'
       - name: Verify source hashes and capture-only overlay
         run: python drivers/windows/prepare.py
+      - name: Exercise prepared DMA allocation failures and callback cleanup
+        run: python drivers/windows/tests/lifecycle_tests.py
   native-driver:
     needs: pcm-core
     runs-on: windows-2025-vs2026

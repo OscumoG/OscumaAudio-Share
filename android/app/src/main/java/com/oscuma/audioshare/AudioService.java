@@ -7,6 +7,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Binder;
@@ -22,6 +24,8 @@ public final class AudioService extends Service implements Session.Events {
     private static final String STOP = "com.oscuma.audioshare.STOP";
     private static final String CHANNEL = "audio_session";
     private static final int NOTIFICATION = 1;
+    private static final String LEVEL_PREFERENCES = "com.oscuma.audioshare.audio_levels";
+    private static final String MICROPHONE_PERCENT = "microphone_percent", PLAYBACK_PERCENT = "playback_percent";
     interface Listener { void changed(AudioService service); }
     final class LocalBinder extends Binder { AudioService service() { return AudioService.this; } }
 
@@ -34,9 +38,11 @@ public final class AudioService extends Service implements Session.Events {
     private int localFlags, activeFlags;
     private String message = "Desconectado", echoInfo = "", address = "";
     private boolean echoRequested;
+    private AudioLevels levels = new AudioLevels();
 
     @Override public void onCreate() {
         super.onCreate();
+        levels = loadAudioLevels(this);
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Sesión de audio", NotificationManager.IMPORTANCE_LOW);
         channel.setDescription("Conexión de audio con el PC y botón para detenerla");
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
@@ -54,6 +60,21 @@ public final class AudioService extends Service implements Session.Events {
     String echoInfo() { return echoInfo; }
     String address() { return address; }
     boolean echoRequested() { return echoRequested; }
+    AudioLevels.Snapshot audioLevels() { return levels.snapshot(); }
+
+    static AudioLevels loadAudioLevels(Context context) {
+        java.util.Map<String, ?> saved = context.getSharedPreferences(LEVEL_PREFERENCES, MODE_PRIVATE).getAll();
+        return AudioLevels.fromSaved(saved.get(MICROPHONE_PERCENT), saved.get(PLAYBACK_PERCENT));
+    }
+
+    /** Called on the UI thread. Audio workers apply the snapshot on their next block. */
+    void setAudioLevels(int microphonePercent, int playbackPercent) {
+        levels.set(microphonePercent, playbackPercent);
+        SharedPreferences.Editor editor = getSharedPreferences(LEVEL_PREFERENCES, MODE_PRIVATE).edit();
+        editor.putInt(MICROPHONE_PERCENT, microphonePercent).putInt(PLAYBACK_PERCENT, playbackPercent).apply();
+        // Level edits neither restart/promote the session nor spam its foreground notification.
+        if (listener != null) listener.changed(this);
+    }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || STOP.equals(intent.getAction())) { disconnect(); return START_NOT_STICKY; }
@@ -66,7 +87,7 @@ public final class AudioService extends Service implements Session.Events {
             address = intent.getStringExtra("host");
             echoRequested = intent.getBooleanExtra("echo", false);
             Session next = new Session(address, intent.getIntExtra("port", Protocol.DEFAULT_PORT),
-                    intent.getStringExtra("code"), echoRequested, new AndroidAudio(this), this);
+                    intent.getStringExtra("code"), echoRequested, new AndroidAudio(this, levels), this);
             session = next; connected = false; localFlags = activeFlags = 0;
             message = "Conectando y verificando identidad…";
             echoInfo = echoRequested ? "Reducción de eco solicitada; pendiente de abrir el micrófono" : "Reducción de eco desactivada";

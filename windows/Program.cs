@@ -28,7 +28,8 @@ internal sealed class MainWindow : Form
     private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535, Value = Protocol.DefaultPort, Width = 120 };
     private readonly Button both = new() { Text = "Activar ambos", AutoSize = true };
     private readonly Button pause = new() { Text = "Pausar todo", AutoSize = true };
-    private readonly Button refresh = new() { Text = "Comprobar micrófono", AutoSize = true };
+    private readonly Button refresh = new() { Text = "Actualizar dispositivos", AutoSize = true };
+    private readonly Button resetLevels = new() { Text = "Restablecer niveles", AutoSize = true };
     private readonly Button install = new() { Text = "Instalar micrófono", AutoSize = true };
     private readonly Button start = new() { Text = "Iniciar servidor", AutoSize = true };
     private readonly Button copy = new() { Text = "Copiar código", AutoSize = true, Enabled = false };
@@ -36,15 +37,26 @@ internal sealed class MainWindow : Form
     private readonly Label microphoneStatus = new() { AutoSize = true, MaximumSize = new Size(590, 0) };
     private readonly Label route = new() { AutoSize = true, MaximumSize = new Size(590, 0) };
     private readonly Label state = new() { Text = "Desconectado", AutoSize = true, MaximumSize = new Size(590, 0) };
+    private readonly TrackBar desktopLevel = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 25, Width = 570, Height = 38, AutoSize = false };
+    private readonly TrackBar monitorLevel = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 25, Width = 570, Height = 38, AutoSize = false };
+    private readonly Label desktopLevelLabel = new() { AutoSize = true };
+    private readonly Label monitorLevelLabel = new() { AutoSize = true };
+    private readonly AudioLevels levels = new();
+    private readonly PreferencesFile preferencesFile = new(PreferencesFile.DefaultPath);
+    private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 400 };
+    private AppPreferences preferences = new();
     private MicrophoneProbeResult microphone = new(false, false, "Comprobando entrada de micrófono…", null);
     private ServerSession? session;
     private AudioRoutingOptions? sessionRouting;
-    private bool updating, probing, installing, closing, stopping;
+    private bool updating, probing, installing, closing, stopping, preferencesDirty, initializing = true;
     private long sessionGeneration;
 
     public MainWindow()
     {
-        Text = "OscumaAudio Share · v0.1.0-alpha.3";
+        preferences = preferencesFile.Load(out string? preferenceProblem);
+        port.Value = preferences.Port;
+        desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
+        Text = "OscumaAudio Share · v0.1.0-alpha.4";
         ClientSize = new Size(650, 780); MinimumSize = new Size(620, 540);
         BackColor = Color.FromArgb(25, 18, 37); ForeColor = Color.FromArgb(239, 233, 249);
         Font = new Font("Segoe UI", 10);
@@ -62,9 +74,13 @@ internal sealed class MainWindow : Form
         setup.Controls.AddRange([refresh, install]); panel.Controls.Add(setup);
         Label("Audio del PC → teléfono · captura directa, sin salida virtual");
         excludeSelf.Enabled = ProcessLoopbackCapture.IsSupported;
-        excludeSelf.Checked = ProcessLoopbackCapture.IsSupported;
+        excludeSelf.Checked = ProcessLoopbackCapture.IsSupported && preferences.ExcludeOwnAudio;
         panel.Controls.Add(excludeSelf); panel.Controls.Add(capture);
-        panel.Controls.Add(monitor); panel.Controls.Add(monitorDevice); panel.Controls.Add(route);
+        panel.Controls.Add(desktopLevelLabel); panel.Controls.Add(desktopLevel);
+        panel.Controls.Add(monitor); panel.Controls.Add(monitorDevice);
+        panel.Controls.Add(monitorLevelLabel); panel.Controls.Add(monitorLevel);
+        panel.Controls.Add(resetLevels); panel.Controls.Add(route);
+        Label("Un nivel de 0% silencia la señal. Para detener la captura, apaga la dirección o pulsa Pausar todo.");
         Label("Puerto TCP"); panel.Controls.Add(port);
         Label("IP del PC: " + LocalIps()); panel.Controls.Add(start);
         Label("Código de emparejamiento para Android"); panel.Controls.Add(pairing); panel.Controls.Add(copy);
@@ -72,29 +88,43 @@ internal sealed class MainWindow : Form
         Label("Cuando esté instalado el controlador, selecciona OscumaAudio Microphone como entrada en Discord, juegos u otras apps. La salida de audio de Windows sigue siendo la habitual.");
         Label("Usa auriculares en el teléfono para reducir el eco acústico.");
         Controls.Add(panel);
-        foreach (var button in new[] { both, pause, refresh, install, start, copy })
+        foreach (var button in new[] { both, pause, refresh, install, start, copy, resetLevels })
         { button.FlatStyle = FlatStyle.Flat; button.BackColor = Color.FromArgb(92, 48, 140); button.ForeColor = Color.White; }
         LoadDevices();
         mic.CheckedChanged += (_, _) => ApplyFlags(mic);
         send.CheckedChanged += (_, _) => ApplyFlags(send);
         monitor.CheckedChanged += (_, _) => UpdateRouting();
-        capture.SelectedIndexChanged += (_, _) => UpdateRouting();
-        monitorDevice.SelectedIndexChanged += (_, _) => UpdateRouting();
-        excludeSelf.CheckedChanged += (_, _) => UpdateRouting();
+        capture.SelectedIndexChanged += (_, _) => RoutingChanged();
+        monitorDevice.SelectedIndexChanged += (_, _) => RoutingChanged();
+        excludeSelf.CheckedChanged += (_, _) => RoutingChanged();
+        port.ValueChanged += (_, _) => ScheduleSave();
+        desktopLevel.ValueChanged += (_, _) => LevelsChanged();
+        monitorLevel.ValueChanged += (_, _) => LevelsChanged();
+        resetLevels.Click += (_, _) => { desktopLevel.Value = monitorLevel.Value = 100; };
+        saveTimer.Tick += (_, _) => { saveTimer.Stop(); RememberOptions(); };
         both.Click += (_, _) => SetFlags(3);
         pause.Click += (_, _) => SetFlags(0);
-        refresh.Click += async (_, _) => await ProbeMicrophone();
+        refresh.Click += async (_, _) =>
+        {
+            SetFlags(0); LoadDevices(); await ProbeMicrophone(); ScheduleSave();
+        };
         install.Click += async (_, _) => await InstallMicrophone();
         start.Click += async (_, _) => await ToggleSession();
         copy.Click += (_, _) => { try { if (pairing.Text.Length > 0) Clipboard.SetText(pairing.Text); } catch (Exception e) { state.Text = e.Message; } };
-        FormClosing += (_, _) => { closing = true; session?.Stop(); };
+        FormClosing += (_, _) => { session?.Stop(); saveTimer.Stop(); RememberOptions(); closing = true; };
+        FormClosed += (_, _) => saveTimer.Dispose();
         Shown += async (_, _) => await ProbeMicrophone();
-        UpdateRouting();
+        LevelsChanged(); initializing = false; UpdateRouting();
+        if (preferenceProblem != null) state.Text = preferenceProblem;
     }
     private void LoadDevices()
     {
+        string? wantedCapture = (capture.SelectedItem as Endpoint)?.Id ?? preferences.CaptureDeviceId;
+        string? wantedMonitor = (monitorDevice.SelectedItem as Endpoint)?.Id ?? preferences.MonitorDeviceId;
+        bool previousUpdating = updating; updating = true;
         try
         {
+            capture.Items.Clear(); monitorDevice.Items.Clear();
             using var devices = new MMDeviceEnumerator();
             foreach (var device in devices.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
@@ -105,13 +135,58 @@ internal sealed class MainWindow : Form
                 }
             }
             if (capture.Items.Count == 0) return;
-            capture.SelectedIndex = monitorDevice.SelectedIndex = 0;
-            using var def = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            for (int i = 0; i < capture.Items.Count; i++)
-                if (capture.Items[i] is Endpoint endpoint && endpoint.Id == def.ID)
-                { capture.SelectedIndex = monitorDevice.SelectedIndex = i; break; }
+            string? defaultId = null;
+            try { using var def = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia); defaultId = def.ID; }
+            catch { /* An explicitly selected active endpoint can still be used. */ }
+            SelectEndpoint(capture, wantedCapture, defaultId);
+            SelectEndpoint(monitorDevice, wantedMonitor, defaultId);
         }
         catch (Exception e) { state.Text = "No se pudieron enumerar las salidas de audio: " + e.Message; }
+        finally { updating = previousUpdating; }
+    }
+    private static void SelectEndpoint(ComboBox selector, string? preferredId, string? defaultId)
+    {
+        int index = 0;
+        for (int i = 0; i < selector.Items.Count; i++)
+            if (selector.Items[i] is Endpoint device && device.Id == defaultId) index = i;
+        for (int i = 0; i < selector.Items.Count; i++)
+            if (selector.Items[i] is Endpoint device && device.Id == preferredId) { index = i; break; }
+        selector.SelectedIndex = index;
+    }
+    private void RoutingChanged()
+    {
+        if (updating) return;
+        UpdateRouting(); ScheduleSave();
+    }
+    private void LevelsChanged()
+    {
+        levels.DesktopPercent = desktopLevel.Value; levels.MonitorPercent = monitorLevel.Value;
+        desktopLevelLabel.Text = $"Nivel enviado al teléfono: {levels.DesktopPercent}%";
+        monitorLevelLabel.Text = $"Volumen para escucharme en el PC: {levels.MonitorPercent}%";
+        ScheduleSave();
+    }
+    private void ScheduleSave()
+    {
+        if (initializing || updating || closing) return;
+        preferencesDirty = true;
+        saveTimer.Stop(); saveTimer.Start();
+    }
+    private void RememberOptions()
+    {
+        // Preserve an unreadable or newer settings file until the user actually
+        // changes a preference; merely opening and closing is not an edit.
+        if (initializing || closing || !preferencesDirty) return;
+        preferences = new AppPreferences
+        {
+            Port = (int)port.Value,
+            CaptureDeviceId = (capture.SelectedItem as Endpoint)?.Id,
+            MonitorDeviceId = (monitorDevice.SelectedItem as Endpoint)?.Id,
+            ExcludeOwnAudio = excludeSelf.Checked,
+            DesktopPercent = levels.DesktopPercent, MonitorPercent = levels.MonitorPercent
+        };
+        try { preferencesFile.Save(preferences); preferencesDirty = false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { state.Text = "Los ajustes se aplicaron, pero no se pudieron guardar: " + e.Message; }
     }
     private AudioRoutingOptions Routing => sessionRouting ?? new AudioRoutingOptions(
         (capture.SelectedItem as Endpoint)?.Id, excludeSelf.Checked,
@@ -121,14 +196,15 @@ internal sealed class MainWindow : Form
     private void UpdateRouting()
     {
         var routing = Routing;
-        capture.Enabled = session == null && !excludeSelf.Checked;
-        monitor.Enabled = session == null;
+        capture.Enabled = session == null && !excludeSelf.Checked && !probing && !installing;
+        monitor.Enabled = session == null && !probing && !installing;
         monitorDevice.Visible = monitor.Checked;
-        monitorDevice.Enabled = session == null && monitor.Checked;
-        excludeSelf.Enabled = session == null && ProcessLoopbackCapture.IsSupported;
+        monitorDevice.Enabled = session == null && monitor.Checked && !probing && !installing;
+        monitorLevel.Visible = monitorLevelLabel.Visible = monitor.Checked;
+        excludeSelf.Enabled = session == null && ProcessLoopbackCapture.IsSupported && !probing && !installing;
         refresh.Enabled = session == null && !probing && !installing;
         install.Enabled = session == null && !probing && !installing && HasDriverPackage;
-        start.Enabled = !installing && !stopping;
+        start.Enabled = !installing && !stopping && !probing;
         mic.Enabled = routing.HasMicrophoneDestination;
         send.Enabled = routing.CanShareDesktop;
         both.Enabled = routing.HasMicrophoneDestination && routing.CanShareDesktop && routing.SupportsDuplex;
@@ -192,7 +268,7 @@ internal sealed class MainWindow : Form
         var routing = Routing;
         ServerSession current;
         long generation = ++sessionGeneration;
-        try { current = new ServerSession((int)port.Value, new WindowsAudioBackend(routing), message => Report(generation, message)); }
+        try { current = new ServerSession((int)port.Value, new WindowsAudioBackend(routing, levels), message => Report(generation, message)); }
         catch (Exception e) { state.Text = e.Message; return; }
         stopping = false; sessionRouting = routing; session = current; current.SetFlags(Flags);
         pairing.Text = current.PairCode; copy.Enabled = true; port.Enabled = false;

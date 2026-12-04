@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.1.0-alpha.4
+
+- Android: ganancia del micrófono de 0 a 200 % y volumen del audio PC de 0 a 100 %, con porcentajes visibles, cambios en vivo y restablecimiento al 100 %.
+- Windows: nivel de envío del PC y volumen del monitor independientes, de 0 a 100 %. El monitor conserva intactas las muestras entregadas al micrófono propio.
+- Preferencias locales de niveles, dispositivos, puerto y modo de captura en Windows; niveles Android conservados al salir o recrear la pantalla. No se restauran autorizaciones de transmisión, activación del monitor ni códigos de emparejamiento.
+- PCM16 con saturación al amplificar, validación de rangos y rechazo de ajustes dañados. Un nivel del 0 % silencia la señal; apagar la dirección sigue siendo la acción que libera la captura.
+- **Actualizar dispositivos** renueva las salidas disponibles y la detección del micrófono, conservando la selección cuando sigue disponible.
+- Pruebas Java/C# de niveles en vivo, independencia del monitor y persistencia, añadidas a la suite de sesiones TLS bidireccionales reales con dispositivos sintéticos.
+- Ajustes de compilación WDK y ciclo de vida del stream nativo: comprobación de asignaciones DMA incompletas y fallos de mapeo, y drenaje de callbacks antes de liberar recursos. Harness de los cuerpos preparados con API sustituidas y sanitizadores; la compilación WDK y la validación en hardware se verifican por separado.
+- Primer paquete x64 del controlador generado con WDK en Windows, con InfVerif e Inf2Cat aprobados y hashes del manifiesto verificados. Es un paquete de desarrollo sin firma de distribución.
+
+**Estado de validación:** [detalle de pruebas y CI](docs/testing.md). Se mantiene pendiente el paquete de controlador firmado y validado en Windows.
+
 ## 0.1.0-alpha.3
 
 - Audio PC → Android independiente de cualquier destino de micrófono, mediante captura WASAPI directa y sin salida virtual.

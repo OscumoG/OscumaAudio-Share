@@ -15,9 +15,10 @@ import android.widget.*;
 public final class MainActivity extends Activity implements AudioService.Listener {
     private static final int MIC_PERMISSION = 20, NOTIFICATION_PERMISSION = 21;
     private EditText host, port, code;
-    private Button connect, both;
+    private Button connect, both, resetLevels;
     private Switch mic, receive, echo;
-    private TextView status, micStatus, audioStatus, echoStatus;
+    private SeekBar microphoneGain, playbackVolume;
+    private TextView status, micStatus, audioStatus, echoStatus, microphoneGainLabel, playbackVolumeLabel;
     private AudioService service;
     private boolean bound, updating, visible;
     private int pendingPermissionFlags = -1;
@@ -36,7 +37,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         int p = (int) (20 * getResources().getDisplayMetrics().density); root.setPadding(p, p, p, p);
         ScrollView scroll = new ScrollView(this); scroll.addView(root);
         TextView title = label(root, "OscumaAudio Share"); title.setTextSize(25);
-        label(root, "Windows + Android · v0.1.0-alpha.3");
+        label(root, "Windows + Android · v0.1.0-alpha.4");
         label(root, "Dirección IP del PC");
         host = new EditText(this); host.setSingleLine(true); host.setHint("192.168.1.100");
         host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); root.addView(host);
@@ -56,8 +57,19 @@ public final class MainActivity extends Activity implements AudioService.Listene
         both = new Button(this); both.setText("Activar micrófono + audio del PC"); root.addView(both);
         mic = new Switch(this); mic.setSaveEnabled(false); mic.setText("Compartir mi micrófono"); root.addView(mic);
         micStatus = label(root, "Micrófono: apagado");
+        AudioLevels.Snapshot savedLevels = AudioService.loadAudioLevels(this).snapshot();
+        microphoneGainLabel = label(root, "");
+        microphoneGain = levelSlider(root, "Ganancia del micrófono", AudioLevels.MAX_MICROPHONE_PERCENT,
+                savedLevels.microphonePercent);
         receive = new Switch(this); receive.setSaveEnabled(false); receive.setText("Recibir audio del PC"); root.addView(receive);
         audioStatus = label(root, "Audio del PC: apagado");
+        playbackVolumeLabel = label(root, "");
+        playbackVolume = levelSlider(root, "Volumen del audio del PC", AudioLevels.MAX_PLAYBACK_PERCENT,
+                savedLevels.playbackPercent);
+        resetLevels = new Button(this); resetLevels.setText("Restablecer niveles al 100 %"); root.addView(resetLevels);
+        updateLevelLabels();
+        label(root, "Los niveles se pueden ajustar sin desconectar. Una ganancia superior al 100 % puede distorsionar una voz fuerte.");
+        label(root, "Poner el micrófono al 0 % silencia la señal; usa su interruptor para detener la captura.");
         status = label(root, "Desconectado");
         label(root, "Puedes usar ambas direcciones a la vez. Cada una también debe estar habilitada en Windows.");
         label(root, "La sesión continúa con la pantalla bloqueada. Detén el audio desde aquí o desde la notificación.");
@@ -65,12 +77,34 @@ public final class MainActivity extends Activity implements AudioService.Listene
         mic.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
         receive.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
         both.setOnClickListener(v -> requestFlags(3));
+        resetLevels.setOnClickListener(v -> {
+            if (service != null) service.setAudioLevels(AudioLevels.DEFAULT_PERCENT, AudioLevels.DEFAULT_PERCENT);
+        });
         connect.setOnClickListener(v -> { if (service != null && service.isRunning()) service.disconnect(); else begin(); });
         setContentView(scroll); renderDisconnected();
     }
 
     private TextView label(LinearLayout root, String text) {
         TextView view = new TextView(this); view.setText(text); view.setPadding(0, 12, 0, 4); root.addView(view); return view;
+    }
+    private SeekBar levelSlider(LinearLayout root, String description, int maximum, int value) {
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(maximum); slider.setProgress(value); slider.setSaveEnabled(false);
+        slider.setContentDescription(description);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (updating || !fromUser || service == null) return;
+                service.setAudioLevels(microphoneGain.getProgress(), playbackVolume.getProgress());
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        root.addView(slider);
+        return slider;
+    }
+    private void updateLevelLabels() {
+        microphoneGainLabel.setText("Ganancia del micrófono: " + microphoneGain.getProgress() + " %");
+        playbackVolumeLabel.setText("Volumen del audio del PC: " + playbackVolume.getProgress() + " %");
     }
     private int checkboxFlags() { return (mic.isChecked() ? 1 : 0) | (receive.isChecked() ? 2 : 0); }
 
@@ -111,8 +145,12 @@ public final class MainActivity extends Activity implements AudioService.Listene
         boolean running = source.isRunning(), ready = source.isConnected();
         updating = true;
         mic.setChecked((source.localFlags() & 1) != 0); receive.setChecked((source.localFlags() & 2) != 0);
+        AudioLevels.Snapshot levels = source.audioLevels();
+        microphoneGain.setProgress(levels.microphonePercent); playbackVolume.setProgress(levels.playbackPercent);
         if (running) echo.setChecked(source.echoRequested());
         updating = false;
+        updateLevelLabels();
+        microphoneGain.setEnabled(true); playbackVolume.setEnabled(true); resetLevels.setEnabled(true);
         host.setEnabled(!running); port.setEnabled(!running); code.setEnabled(!running); echo.setEnabled(!running);
         mic.setEnabled(ready); receive.setEnabled(ready); both.setEnabled(ready && source.localFlags() != 3);
         connect.setEnabled(true); connect.setText(running ? (ready ? "Desconectar" : "Cancelar") : "Conectar");
@@ -131,6 +169,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         if (connect == null) return;
         updating = true; mic.setChecked(false); receive.setChecked(false); updating = false;
         mic.setEnabled(false); receive.setEnabled(false); both.setEnabled(false); connect.setEnabled(service != null);
+        microphoneGain.setEnabled(service != null); playbackVolume.setEnabled(service != null); resetLevels.setEnabled(service != null);
         host.setEnabled(true); port.setEnabled(true); code.setEnabled(true); echo.setEnabled(true);
         connect.setText("Conectar"); status.setText("Desconectado");
     }

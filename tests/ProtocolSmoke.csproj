@@ -8,6 +8,8 @@
   <ItemGroup>
     <Compile Include="../windows/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../windows/AudioRoutingOptions.cs" Link="AudioRoutingOptions.cs" />
+    <Compile Include="../windows/AudioLevels.cs" Link="AudioLevels.cs" />
+    <Compile Include="../windows/AppPreferences.cs" Link="AppPreferences.cs" />
     <Compile Include="../windows/MicrophoneProtocol.cs" Link="MicrophoneProtocol.cs" />
     <Compile Include="../scripts/windows/MicrophoneDriverInstaller.cs" Link="MicrophoneDriverInstaller.cs" />
     <Compile Include="../windows/DuplexState.cs" Link="DuplexState.cs" />

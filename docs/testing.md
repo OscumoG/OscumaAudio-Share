@@ -1,4 +1,4 @@
-# Pruebas y límites de la alpha.3
+# Pruebas y límites de la alpha.4
 
 ## Ejecutar las pruebas
 
@@ -8,7 +8,7 @@ Requisitos: .NET 8 SDK, JDK 17 o superior en PATH y bash (Git Bash sirve en Wind
 bash scripts/test-duplex.sh
 ```
 
-El script compila las clases Java de producción sin Android, compila las mismas clases C# de sesión usadas por Windows y conecta ambas implementaciones por TCP/TLS en loopback. Inyecta dispositivos de audio sintéticos; no enciende el micrófono del ordenador ni requiere Android/WASAPI para esta suite.
+El script compila las clases Java de producción sin Android, ejecuta las pruebas de niveles Java, compila las mismas clases C# de sesión y preferencias usadas por Windows y conecta ambas implementaciones por TCP/TLS en loopback. Inyecta dispositivos de audio sintéticos; no enciende el micrófono del ordenador ni requiere Android/WASAPI para esta suite. El cifrado, emparejamiento, tramas y trabajadores de sesión son los de producción.
 
 Para solo las validaciones C#:
 
@@ -32,12 +32,28 @@ dotnet run --project tests/ProtocolSmoke.csproj
 - Rutas independientes: audio PC sin controlador ni destino de voz; micrófono propio sin salida virtual; ambas direcciones en Windows 10 con monitor apagado; detección de retorno solo cuando el monitor está activo.
 - Contrato KS con fixtures binarios: GUID, versión, formato, tamaños, token no nulo, bits desconocidos y PCM acotado. Se prueba el serializador real del puente; no se simula la detección de un controlador instalado.
 - Manifiesto del instalador: nombres exactos, hashes inválidos, archivos ausentes y modificación de INF, SYS o CAT. Las pruebas usan la misma validación de archivos que el instalador y no invocan instalación ni API criptográficas de Windows.
+- Niveles Java: rangos independientes, restablecimiento, valores guardados con tipo/rango incorrecto y lectura concurrente de instantáneas completas. La identidad al 100 % se comprueba con los 65536 valores posibles de PCM16; también se prueban silencio, atenuación, saturación y lecturas parciales sin alterar la cola no leída del búfer.
+- Niveles C#: cambio del monitor sin reabrir su destino, independencia respecto al nivel enviado al teléfono y conservación del bloque original del micrófono. Incluye orden de muestras, saturación PCM16, silencio y rechazo de bloques incompletos.
+- Preferencias Windows: lectura inicial, guardado y reemplazo, recuperación de valores inválidos, JSON malformado, esquema desconocido y archivo excesivo. Se comprueba la lista exacta de campos persistidos para excluir permisos de sesión, activación del monitor y secretos.
 
-La suite se ejecuta en CI sobre Windows para incluir Schannel en el intercambio con Java; también se ejecutó localmente en Linux. La compilación local Windows se realiza con `EnableWindowsTargeting`; no ejecuta la interfaz ni WASAPI.
+La suite se ejecuta en CI sobre Windows para incluir Schannel en el intercambio con Java; también se ejecutó localmente en Linux. La compilación local Windows se realiza con `EnableWindowsTargeting`; no ejecuta la interfaz ni WASAPI. Las pruebas de niveles usan el procesamiento y la validación de producción, pero no ejecutan `SharedPreferences`, los controles de la Activity ni `AudioTrack.setVolume` en un teléfono.
+
+## Compilación local y evidencia de CI
+
+Para la alpha.4 se completaron localmente la publicación Windows x64 autocontenida y `assembleDebug` de Android. `lintDebug` terminó con **0 errores y 25 avisos**. Se verificó la firma v2 del APK de depuración. Estas comprobaciones construyen y validan los paquetes; no ejecutan la interfaz Windows ni prueban audio físico.
+
+| Revisión | Comprobación | Estado confirmado al preparar la alpha.4 |
+|---|---|---|
+| `a583e51` · alpha.3 | Aplicaciones Windows y Android, incluida suite TLS Windows/Java | [Ejecución 47241998953 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47241998953) |
+| `8fee347` | Controlador x64, InfVerif `/w`, Inf2Cat y catálogo de desarrollo | [Ejecución 47244287795 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47244287795); paquete sin firma, hashes del manifiesto verificados |
+
+Los cambios posteriores de la alpha.4 requieren su propia ejecución de CI. Una compilación o un test con dispositivos sintéticos no valida la captura audible ni la instalación del controlador.
 
 ## Controlador e instalación
 
 El proyecto [drivers/windows](../drivers/windows/README.md) tiene su propio workflow WDK y pruebas nativas del ring PCM. La preparación aplica cambios a una revisión fijada de SysVAD. Las pruebas del ring cubren bytes exactos, varios lectores, desbordamiento, silencio por falta de muestras e invalidación de generaciones; no cargan código kernel.
+
+El harness `drivers/windows/tests/lifecycle_tests.py` extrae los cuerpos preparados de ambas funciones de asignación DMA y del destructor del stream. Los compila con g++ y ASan/UBSan usando sustitutos de las API de Windows. Los ocho casos de asignación correcta/fallida —incluidos MDL incompletos y errores de mapeo— y la comprobación de drenaje de callbacks antes de liberar el miniport pasaron localmente. Su ejecución también está incorporada al trabajo Linux del workflow del controlador. Prueba esos cuerpos de código; no ejecuta PortCls, IRQL, planificación concurrente real ni carga un controlador. Los comandos de preparación y ejecución están en [las instrucciones nativas](../drivers/windows/README.md).
 
 Compilar la aplicación, el helper o el ring no demuestra que un `.sys` funcione. La compilación WDK y la validación del INF se comprueban por separado en Windows. Sus artefactos se identifican como **sin firma** y no se incluyen como controlador instalable en el paquete de la app.
 
@@ -52,6 +68,10 @@ Pendiente en un equipo Windows autorizado: firma de distribución, pertenencia a
 | Micrófono solo | Instalar paquete firmado, autorizar micrófono, activar solo esa dirección | Voz en OscumaAudio Microphone; no se reproduce por los altavoces |
 | Ambas | Con el controlador, activar ambas, reproducir música y hablar | Música en Android y voz en la entrada de Windows simultáneamente |
 | Interruptores | Apagar alternativamente cada dirección | La otra continúa; se libera la dirección apagada |
+| Niveles en vivo | Durante ambas direcciones, mover los cuatro niveles y restablecerlos | Los valores cambian sin reconectar; el restablecimiento deja los niveles locales al 100 % |
+| Silencio y captura | Poner micrófono al 0 % y después apagar su interruptor | Al 0 % se envía silencio y la captura sigue; el interruptor libera el micrófono |
+| Monitor independiente | Capturar la entrada propia desde otra app y variar el monitor de 0 a 100 % | Cambia solo la escucha local; la voz entregada a la otra app conserva su nivel |
+| Preferencias | Cambiar niveles/ruta/puerto, cerrar y abrir; rotar Android durante una sesión | Se restauran preferencias válidas; una sesión nueva comienza apagada, sin monitor ni código guardados; rotar conserva el estado del servicio |
 | Windows 11 | Activar el monitor y captura con exclusión de OscumaAudio | No hay retorno digital directo del monitor |
 | Windows 10 | Micrófono propio y monitor apagado, una sola salida física | Ambas direcciones no exigen dispositivos de salida distintos |
 | Monitor en Windows 10 | Monitor y captura del mismo dispositivo sin exclusión | Se explica y bloquea la combinación que se realimentaría |

@@ -3,15 +3,16 @@ using NAudio.Wave;
 
 namespace OscumaAudioShare;
 
-internal sealed class WindowsAudioBackend(AudioRoutingOptions routing) : IAudioBackend
+internal sealed class WindowsAudioBackend(AudioRoutingOptions routing, AudioLevels levels) : IAudioBackend
 {
     public bool SupportsDuplex => routing.SupportsDuplex;
     public void ValidateFlags(int flags) => routing.ValidateFlags(flags);
     public IAudioCapture CreateCapture(Action<byte[]> onData, Action<Exception> onError)
     {
         routing.ValidateFlags(Protocol.DesktopFlag);
-        return routing.ExcludeOwnAudio ? new ProcessLoopbackCapture(onData, onError)
-            : new DeviceCapture(routing.CaptureId!, onData, onError);
+        void Deliver(byte[] data) => onData(Pcm16Gain.ScaleCopy(data, levels.DesktopPercent));
+        return routing.ExcludeOwnAudio ? new ProcessLoopbackCapture(Deliver, onError)
+            : new DeviceCapture(routing.CaptureId!, Deliver, onError);
     }
     public IAudioPlayback CreatePlayback(Action<Exception> onError)
     {
@@ -20,7 +21,8 @@ internal sealed class WindowsAudioBackend(AudioRoutingOptions routing) : IAudioB
         try
         {
             if (routing.HasSystemMicrophone) sinks.Add(IntegratedMicrophone.OpenSink(routing.MicrophoneDevicePath!));
-            if (routing.MonitorEnabled) sinks.Add(new DevicePlayback(routing.MonitorDeviceId!, onError));
+            if (routing.MonitorEnabled) sinks.Add(new LevelControlledPlayback(
+                new DevicePlayback(routing.MonitorDeviceId!, onError), () => levels.MonitorPercent));
             return new MicrophoneDestinations(sinks);
         }
         catch

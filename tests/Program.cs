@@ -3,6 +3,7 @@ using OscumaAudioShare;
 await ProtocolTests.Run();
 StateTests.Run();
 RoutingTests.Run();
+AudioPreferencesTests.Run();
 MicrophoneProtocolTests.Run();
 InstallerTests.Run();
 Console.WriteLine("PASS C# framing, validation and independent direction lifetimes");
