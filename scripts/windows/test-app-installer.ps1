@@ -63,6 +63,26 @@ function Assert-AppNotRunning {
     Assert-Condition (@(Get-Process -Name 'OscumaAudioShare' -ErrorAction SilentlyContinue).Count -eq 0) `
         'Silent setup started the audio application.'
 }
+function Write-SetupFailureDiagnostics([string]$FilePath, [string]$Arguments) {
+    Write-Host "Unexpected setup result: $FilePath $Arguments"
+    $oasDiagnostic = Join-Path $oasProcessTemp 'OscumaAudioShare-Setup-error.log'
+    if (Test-Path -LiteralPath $oasDiagnostic -PathType Leaf) {
+        Write-Host 'NSIS diagnostic from this test fixture:'
+        Get-Content -LiteralPath $oasDiagnostic -Encoding Unicode -Tail 12 | ForEach-Object { Write-Host $_ }
+    }
+    foreach ($oasDirectory in @($oasInstallDirectory, $oasForeignDirectory)) {
+        Write-Host "Fixture directory: $oasDirectory; exists: $(Test-Path -LiteralPath $oasDirectory -PathType Container)"
+        if (Test-Path -LiteralPath $oasDirectory -PathType Container) {
+            $oasEntries = @(Get-ChildItem -LiteralPath $oasDirectory -Force)
+            Write-Host "Root entries ($($oasEntries.Count)): $(($oasEntries | Select-Object -First 12 -ExpandProperty Name) -join ', ')"
+            $oasMarker = Join-Path $oasDirectory '.oscumaaudio-install.ini'
+            if (Test-Path -LiteralPath $oasMarker -PathType Leaf) {
+                Write-Host 'Fixture installation marker:'
+                Get-Content -LiteralPath $oasMarker | ForEach-Object { Write-Host $_ }
+            }
+        }
+    }
+}
 function Invoke-SetupCommand([string]$FilePath, [string]$Arguments, [switch]$ExpectFailure) {
     $oasProcess = [Diagnostics.Process]::new()
     $oasProcess.StartInfo = [Diagnostics.ProcessStartInfo]::new()
@@ -72,13 +92,20 @@ function Invoke-SetupCommand([string]$FilePath, [string]$Arguments, [switch]$Exp
     $oasProcess.StartInfo.Arguments = $Arguments
     $oasProcess.StartInfo.UseShellExecute = $false
     $oasProcess.StartInfo.CreateNoWindow = $true
+    # Keep NSIS temporary files and diagnostic logs within the unique fixture.
+    $oasProcess.StartInfo.Environment['TEMP'] = $oasProcessTemp
+    $oasProcess.StartInfo.Environment['TMP'] = $oasProcessTemp
     try {
         if (-not $oasProcess.Start()) { throw 'The installer process did not start.' }
         if (-not $oasProcess.WaitForExit(180000)) {
             try { $oasProcess.Kill($true); $null = $oasProcess.WaitForExit(10000) } catch { }
+            Write-SetupFailureDiagnostics $FilePath $Arguments
             throw 'The installer process exceeded its 180 second deadline.'
         }
         $oasExitCode = $oasProcess.ExitCode
+        if (($ExpectFailure -and $oasExitCode -eq 0) -or (-not $ExpectFailure -and $oasExitCode -ne 0)) {
+            Write-SetupFailureDiagnostics $FilePath $Arguments
+        }
         if ($ExpectFailure) {
             Assert-Condition ($oasExitCode -ne 0) 'An unsafe installation/uninstallation unexpectedly succeeded.'
         }
@@ -138,8 +165,9 @@ Assert-AppNotRunning
 
 $oasFixtureId = [Guid]::NewGuid().ToString('N')
 $oasTestRoot = Join-Path ([IO.Path]::GetTempPath()) "Oscuma installer test $oasFixtureId"
-$oasInstallDirectory = Join-Path $oasTestRoot 'installation with spaces/OscumaAudioShare'
-$oasForeignDirectory = Join-Path $oasTestRoot 'foreign directory/OscumaAudioShare'
+$oasProcessTemp = Join-Path $oasTestRoot 'installer temporary files'
+$oasInstallDirectory = Join-Path (Join-Path $oasTestRoot 'installation with spaces') 'OscumaAudioShare'
+$oasForeignDirectory = Join-Path (Join-Path $oasTestRoot 'foreign directory') 'OscumaAudioShare'
 $oasOutsideDirectory = Join-Path $oasTestRoot 'outside junction target'
 $oasSavedDocs = Join-Path $oasTestRoot 'saved installed docs'
 $oasInstalledDocs = Join-Path $oasInstallDirectory 'docs'
@@ -191,6 +219,7 @@ function Assert-InstalledState {
 
 try {
     $null = New-Item -ItemType Directory -Path $oasTestRoot
+    $null = New-Item -ItemType Directory -Path $oasProcessTemp
     if (-not $oasSettingsExisted) {
         $null = New-Item -ItemType Directory -Path $oasSettingsFolder -Force
         [IO.File]::WriteAllText($oasSettingsPath, '{"SchemaVersion":1,"Port":53187,"DesktopPercent":37,"InstallerTest":"' + $oasFixtureId + '"}')

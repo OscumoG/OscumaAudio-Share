@@ -195,10 +195,20 @@ UninstallFilesFailed:
 UninstallDone:
 SectionEnd
 
-; Shared preflight functions have no filesystem or registry side effects.
-; They reject reparse points and wrong types before any copy or deletion.
+; Shared preflight functions do not modify installation targets or the registry.
+; They reject unsafe targets before mutation; failures may append a TEMP log.
 !macro OAS_GUARDS PREFIX
 Function ${PREFIX}Fail
+  ; Silent runs retain the same failure details as the interactive installer.
+  ; Logging is best effort and must never change the original failure status.
+  ClearErrors
+  FileOpen $0 "$TEMP\OscumaAudioShare-Setup-error.log" a
+  ${IfNot} ${Errors}
+    FileSeek $0 0 END
+    FileWriteUTF16LE $0 "OscumaAudio Share ${APP_VERSION}$\r$\nDestino: $INSTDIR$\r$\n$FailureMessage$\r$\n$\r$\n"
+    FileClose $0
+  ${EndIf}
+  ClearErrors
   IfSilent +2
     MessageBox MB_OK|MB_ICONSTOP "$FailureMessage" /SD IDOK
   SetErrorLevel 20

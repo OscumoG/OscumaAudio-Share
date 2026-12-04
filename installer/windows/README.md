@@ -13,6 +13,8 @@ La ubicación predeterminada es `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Se n
 
 La desinstalación está disponible en las aplicaciones instaladas de Windows y mediante `Uninstall.exe`. Conserva `%LOCALAPPDATA%\OscumaAudioShare\settings.json` y los archivos ajenos al paquete. Si quedan archivos adicionales, su carpeta también queda conservada. El programa instalado debe estar cerrado para reinstalar o desinstalar; el asistente informa del bloqueo sin terminar procesos por su cuenta.
 
+Si la instalación o desinstalación falla, guarda el detalle en `%TEMP%\OscumaAudioShare-Setup-error.log`. Ese registro también permite diagnosticar ejecuciones silenciosas.
+
 El `.exe` de desarrollo todavía no tiene firma Authenticode de distribución. No incluye ADB, drivers de terceros ni el paquete firmado del micrófono propio. La instalación no inicia una sesión de audio, no habilita captura y no modifica el cortafuegos.
 
 ## Compilar
