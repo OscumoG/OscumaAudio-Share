@@ -31,7 +31,38 @@ internal static class RoutingTests
         monitorOnly.ValidateFlags(3);
         Check.That(!monitorOnly.HasSystemMicrophone, "Monitoring was advertised as a Windows input");
         Reject(() => (duplex with { MonitorEnabled = true }).ValidateFlags(1), "Missing monitor endpoint accepted");
-        Console.WriteLine("PASS direct PC capture, integrated mic and optional monitoring routes");
+
+        var existing = desktopOnly with
+        {
+            MicrophoneMode = MicrophoneDestinationMode.ExistingDevice, ExistingDeviceId = "custom-cable-input"
+        };
+        existing.ValidateFlags(3);
+        Check.That(existing.HasExistingDevice && existing.HasMicrophoneDestination && existing.SupportsDuplex,
+            "Existing cable required our KS driver or a recognized brand name");
+        Check.That(!existing.HasSystemMicrophone, "An arbitrary render endpoint was advertised as a verified system microphone");
+        (existing with { MicrophoneDevicePath = "present-but-not-selected-ks" }).ValidateFlags(3);
+        var noCable = existing with { ExistingDeviceId = null, MonitorEnabled = true, MonitorDeviceId = "headphones" };
+        noCable.ValidateFlags(0); noCable.ValidateFlags(2);
+        Check.That(!noCable.HasMicrophoneDestination, "Missing existing device silently fell back to monitoring");
+        Reject(() => noCable.ValidateFlags(1), "Existing route without selected endpoint accepted");
+        Reject(() => (existing with { ExistingDeviceId = " " }).ValidateFlags(1), "Empty existing endpoint accepted");
+        var cableFeedback = existing with { CaptureId = "CUSTOM-CABLE-INPUT" };
+        cableFeedback.ValidateFlags(1); cableFeedback.ValidateFlags(2);
+        Check.That(!cableFeedback.SupportsDuplex, "Direct cable feedback was not detected");
+        Reject(() => cableFeedback.ValidateFlags(3), "Microphone feed was recaptured by desktop loopback");
+        (cableFeedback with { ExcludeOwnAudio = true }).ValidateFlags(3);
+        var monitoredCable = existing with { MonitorEnabled = true, MonitorDeviceId = "physical-speakers" };
+        Reject(() => monitoredCable.ValidateFlags(3), "Existing cable bypassed the independent monitor feedback guard");
+        (monitoredCable with { MonitorDeviceId = "headphones" }).ValidateFlags(3);
+        var duplicate = existing with { MonitorEnabled = true, MonitorDeviceId = "CUSTOM-CABLE-INPUT", ExcludeOwnAudio = true };
+        Check.That(duplicate.HasDuplicateMonitor && !duplicate.SupportsDuplex, "Duplicate microphone/monitor output was accepted");
+        Reject(() => duplicate.ValidateFlags(1), "Microphone-only mode duplicated voice into its own monitor");
+        Reject(() => duplicate.ValidateFlags(3), "Process exclusion permitted duplicate voice delivery");
+        duplicate.ValidateFlags(2); // Inactive microphone settings never block PC-only audio.
+        var invalidMode = existing with { MicrophoneMode = (MicrophoneDestinationMode)99 };
+        invalidMode.ValidateFlags(2);
+        Reject(() => invalidMode.ValidateFlags(1), "Unknown microphone destination mode was accepted");
+        Console.WriteLine("PASS direct PC capture, integrated/existing microphone, independent monitor and feedback guards");
     }
     private static void Reject(Action action, string reason)
     {

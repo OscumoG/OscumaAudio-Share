@@ -19,6 +19,9 @@ internal sealed class MainWindow : Form
     private sealed record Endpoint(string Name, string Id) { public override string ToString() => Name; }
     private readonly ComboBox capture = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
     private readonly ComboBox monitorDevice = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
+    private readonly ComboBox microphoneMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
+    private readonly ComboBox existingDevice = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
+    private readonly Label existingDeviceHint = new() { AutoSize = true, MaximumSize = new Size(590, 0), Text = "Elige el extremo de reproducción de tu cable o mezclador. En Discord o el juego usa su extremo de grabación. Ejemplo: CABLE Input aquí → CABLE Output en la otra app." };
     private readonly CheckBox excludeSelf = new() { Text = "Todas las aplicaciones, excluyendo el audio de OscumaAudio", AutoSize = true };
     private readonly CheckBox monitor = new() { Text = "Escucharme en el PC (opcional)", AutoSize = true };
     private readonly CheckBox mic = new() { Text = "Usar el teléfono como micrófono de Windows", AutoSize = true };
@@ -49,15 +52,19 @@ internal sealed class MainWindow : Form
     private AudioRoutingOptions? sessionRouting;
     private bool updating, probing, installing, closing, stopping, starting, preferencesDirty, initializing = true;
     private string? disconnectReason;
+    private string? wantedExistingDeviceId;
     private long sessionGeneration;
 
     public MainWindow()
     {
         preferences = preferencesFile.Load(out string? preferenceProblem);
+        wantedExistingDeviceId = preferences.ExistingDeviceId;
+        microphoneMode.Items.AddRange(["Entrada propia OscumaAudio", "Dispositivo existente (cable / mezclador virtual)"]);
+        microphoneMode.SelectedIndex = (int)preferences.MicrophoneMode;
         port.Value = preferences.Port;
         connection = new ConnectionPanel(() => (int)port.Value);
         desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
-        Text = "OscumaAudio Share · v0.1.0-alpha.5";
+        Text = "OscumaAudio Share · v0.1.0-alpha.6";
         ClientSize = new Size(650, 780); MinimumSize = new Size(620, 540);
         BackColor = Color.FromArgb(25, 18, 37); ForeColor = Color.FromArgb(239, 233, 249);
         Font = new Font("Segoe UI", 10);
@@ -74,7 +81,8 @@ internal sealed class MainWindow : Form
         panel.Controls.Add(send); panel.Controls.Add(mic);
         var modes = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         modes.Controls.AddRange([both, pause]); panel.Controls.Add(modes);
-        Label("Entrada de micrófono de OscumaAudio"); panel.Controls.Add(microphoneStatus);
+        Label("Destino de la voz del teléfono"); panel.Controls.Add(microphoneMode);
+        panel.Controls.Add(existingDevice); panel.Controls.Add(existingDeviceHint); panel.Controls.Add(microphoneStatus);
         var setup = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         setup.Controls.AddRange([refresh, install]); panel.Controls.Add(setup);
         Label("Audio del PC → teléfono · captura directa, sin salida virtual");
@@ -86,7 +94,7 @@ internal sealed class MainWindow : Form
         panel.Controls.Add(monitorLevelLabel); panel.Controls.Add(monitorLevel);
         panel.Controls.Add(resetLevels); panel.Controls.Add(route);
         Label("Un nivel de 0% silencia la señal. Para detener la captura, apaga la dirección o pulsa Pausar todo.");
-        Label("Cuando esté instalado el controlador, selecciona OscumaAudio Microphone como entrada en Discord, juegos u otras apps. La salida de audio de Windows sigue siendo la habitual.");
+        Label("Con un cable o mezclador existente, selecciona su entrada de grabación en Discord o el juego. Con el controlador propio, selecciona OscumaAudio Microphone. Conserva la salida habitual de Windows para escuchar el PC.");
         Label("Usa auriculares en el teléfono para reducir el eco acústico.");
         Controls.Add(panel);
         foreach (var button in new[] { both, pause, refresh, install, start, copy, resetLevels })
@@ -97,6 +105,13 @@ internal sealed class MainWindow : Form
         monitor.CheckedChanged += (_, _) => UpdateRouting();
         capture.SelectedIndexChanged += (_, _) => RoutingChanged();
         monitorDevice.SelectedIndexChanged += (_, _) => RoutingChanged();
+        microphoneMode.SelectedIndexChanged += (_, _) => RoutingChanged();
+        existingDevice.SelectedIndexChanged += (_, _) =>
+        {
+            if (updating) return;
+            wantedExistingDeviceId = SelectedExistingDeviceId;
+            RoutingChanged();
+        };
         excludeSelf.CheckedChanged += (_, _) => RoutingChanged();
         port.ValueChanged += (_, _) => { ScheduleSave(); connection.PortChanged(); };
         connection.Changed += () => { if (!closing) UpdateRouting(); };
@@ -139,14 +154,18 @@ internal sealed class MainWindow : Form
         bool previousUpdating = updating; updating = true;
         try
         {
-            capture.Items.Clear(); monitorDevice.Items.Clear();
+            capture.Items.Clear(); monitorDevice.Items.Clear(); existingDevice.Items.Clear();
+            existingDevice.Items.Add(new Endpoint("Selecciona el dispositivo que recibirá la voz…", ""));
+            existingDevice.SelectedIndex = 0;
             using var devices = new MMDeviceEnumerator();
             foreach (var device in devices.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
                 using (device)
                 {
                     var endpoint = new Endpoint(device.FriendlyName, device.ID);
-                    capture.Items.Add(endpoint); monitorDevice.Items.Add(endpoint);
+                    capture.Items.Add(endpoint); monitorDevice.Items.Add(endpoint); existingDevice.Items.Add(endpoint);
+                    if (string.Equals(endpoint.Id, wantedExistingDeviceId, StringComparison.OrdinalIgnoreCase))
+                        existingDevice.SelectedIndex = existingDevice.Items.Count - 1;
                 }
             }
             if (capture.Items.Count == 0) return;
@@ -196,6 +215,8 @@ internal sealed class MainWindow : Form
             Port = (int)port.Value,
             CaptureDeviceId = (capture.SelectedItem as Endpoint)?.Id,
             MonitorDeviceId = (monitorDevice.SelectedItem as Endpoint)?.Id,
+            MicrophoneMode = SelectedMicrophoneMode,
+            ExistingDeviceId = wantedExistingDeviceId,
             ExcludeOwnAudio = excludeSelf.Checked,
             DesktopPercent = levels.DesktopPercent, MonitorPercent = levels.MonitorPercent
         };
@@ -203,15 +224,20 @@ internal sealed class MainWindow : Form
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { state.Text = "Los ajustes se aplicaron, pero no se pudieron guardar: " + e.Message; }
     }
+    private MicrophoneDestinationMode SelectedMicrophoneMode => microphoneMode.SelectedIndex == 1
+        ? MicrophoneDestinationMode.ExistingDevice : MicrophoneDestinationMode.Integrated;
+    private string? SelectedExistingDeviceId => existingDevice.SelectedItem is Endpoint { Id.Length: > 0 } endpoint ? endpoint.Id : null;
     private AudioRoutingOptions Routing => sessionRouting ?? new AudioRoutingOptions(
         (capture.SelectedItem as Endpoint)?.Id, excludeSelf.Checked,
         microphone.Compatible ? microphone.DevicePath : null,
-        monitor.Checked, (monitorDevice.SelectedItem as Endpoint)?.Id);
+        monitor.Checked, (monitorDevice.SelectedItem as Endpoint)?.Id,
+        SelectedMicrophoneMode, SelectedExistingDeviceId);
     private int Flags => (mic.Checked ? 1 : 0) | (send.Checked ? 2 : 0);
     private void UpdateRouting()
     {
         var routing = Routing;
         bool idle = session == null && !starting;
+        bool existing = routing.MicrophoneMode == MicrophoneDestinationMode.ExistingDevice;
         connection.SetSessionActive(!idle);
         port.Enabled = idle && !connection.IsBusy;
         capture.Enabled = idle && !excludeSelf.Checked && !probing && !installing;
@@ -219,24 +245,45 @@ internal sealed class MainWindow : Form
         monitorDevice.Visible = monitor.Checked;
         monitorDevice.Enabled = idle && monitor.Checked && !probing && !installing;
         monitorLevel.Visible = monitorLevelLabel.Visible = monitor.Checked;
+        microphoneMode.Enabled = idle && !probing && !installing;
+        existingDevice.Visible = existingDeviceHint.Visible = existing;
+        existingDevice.Enabled = idle && existing && !probing && !installing;
         excludeSelf.Enabled = idle && ProcessLoopbackCapture.IsSupported && !probing && !installing;
         refresh.Enabled = idle && !probing && !installing;
-        install.Enabled = idle && !probing && !installing && HasDriverPackage;
+        install.Visible = !existing;
+        install.Enabled = idle && !existing && !probing && !installing && HasDriverPackage;
         start.Enabled = !installing && !stopping && !probing && !starting && (session != null || connection.CanStart);
         mic.Enabled = routing.HasMicrophoneDestination;
         send.Enabled = routing.CanShareDesktop;
         both.Enabled = routing.HasMicrophoneDestination && routing.CanShareDesktop && routing.SupportsDuplex;
-        mic.Text = routing.HasSystemMicrophone ? "Usar el teléfono como micrófono de Windows"
+        mic.Text = existing ? "Enviar voz del teléfono al dispositivo existente"
+            : routing.HasSystemMicrophone ? "Usar el teléfono como micrófono de Windows"
             : "Recibir voz del teléfono (solo escucharme)";
-        microphoneStatus.Text = microphone.Detail + (!microphone.Compatible && !HasDriverPackage
-            ? "\nEl paquete de controlador firmado todavía no está incluido en esta alpha. La escucha del PC funciona sin él." : "");
-        route.Text = !monitor.Checked
-            ? "Tu voz no se reproduce por los altavoces del PC. El audio del PC se captura directamente."
-            : !routing.HasSystemMicrophone
-            ? "Solo monitorización de voz: podrás escucharte, pero no aparecerá como micrófono en otras aplicaciones."
-            : "Monitor de voz opcional activado; el micrófono para otras apps usa la entrada propia de OscumaAudio.";
-        if (monitor.Checked && !routing.SupportsDuplex)
-            route.Text += "\nPara ambas direcciones, apaga el monitor, elige otros auriculares o activa la exclusión de OscumaAudio.";
+        if (existing)
+        {
+            microphoneStatus.Text = routing.HasExistingDevice
+                ? "Destino seleccionado: " + (existingDevice.SelectedItem as Endpoint)?.Name + ". La conexión no activa el envío de voz."
+                : wantedExistingDeviceId != null
+                ? "El dispositivo guardado no está disponible. Conéctalo y pulsa Actualizar dispositivos, o selecciona otro."
+                : "Selecciona el dispositivo existente que recibirá la voz. La lista incluye todas las salidas activas; elegir unos altavoces solo reproducirá la voz por ellos.";
+            route.Text = "La voz se envía al dispositivo existente seleccionado. Para usarla como micrófono, configura la entrada de grabación correspondiente en la otra app. El audio del PC se captura directamente.";
+            if (monitor.Checked) route.Text += "\nEscucharme en el PC usa otro destino; su volumen no cambia la voz enviada al cable o mezclador.";
+        }
+        else
+        {
+            microphoneStatus.Text = microphone.Detail + (!microphone.Compatible && !HasDriverPackage
+                ? "\nEl paquete de controlador firmado todavía no está incluido. Puedes elegir un dispositivo existente, o escuchar el PC sin ningún controlador adicional." : "");
+            route.Text = !monitor.Checked
+                ? "Tu voz no se reproduce por los altavoces del PC. El audio del PC se captura directamente."
+                : !routing.HasSystemMicrophone
+                ? "Solo monitorización de voz: podrás escucharte, pero no aparecerá como micrófono en otras aplicaciones."
+                : "Monitor de voz opcional activado; el micrófono para otras apps usa la entrada propia de OscumaAudio.";
+        }
+        if (routing.HasMicrophoneDestination && routing.CanShareDesktop)
+        {
+            try { routing.ValidateFlags(3); }
+            catch (InvalidOperationException e) { route.Text += "\n" + e.Message; }
+        }
         // Al cambiar opciones en reposo, nunca conservar una autorización incompatible.
         if (session == null && !updating)
         {

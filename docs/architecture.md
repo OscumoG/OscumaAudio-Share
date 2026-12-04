@@ -2,6 +2,8 @@
 
 Windows actúa como servidor y Android como cliente. Una conexión TLS transporta audio en ambos sentidos. El modo simultáneo no alterna entre grabar y escuchar: mantiene ambos recorridos activos en paralelo.
 
+Windows alpha.6 añade un destino de voz existente como alternativa al puente KS propio. Android y OAS1 no cambian: el APK alpha.5 sigue siendo compatible.
+
 ## Enlace de red y sesión de audio
 
 Desde la alpha.5, preparar la red y abrir una sesión de audio son dos acciones separadas. `ConnectionPanel` coordina el modo Windows y entrega a `ServerSession` la dirección donde debe escuchar. `ConnectionMode` determina el destino Android. El protocolo OAS1, la huella de certificado, el secreto de sesión y los permisos de ambas direcciones no cambian al elegir otro enlace.
@@ -22,7 +24,14 @@ La retirada de un mapeo propio vuelve a comprobar número de serie, transporte y
 
 ## Recorrido del sonido
 
-**Micrófono del teléfono → PC:** `AndroidAudio` captura mediante `AudioRecord` y aplica la ganancia a las muestras efectivamente leídas. El trabajador de captura las convierte en PCM16 little endian y las coloca en una cola acotada. El único escritor TLS envía esas tramas. En Windows, el lector de red las encola y el trabajador de entrega llama a `WindowsAudioBackend`. Este escribe a `IntegratedMicrophone`, que alimenta el filtro KS del controlador propio. Windows expone su pin de captura como **OscumaAudio Microphone**, seleccionable por otras aplicaciones una vez instalado el controlador firmado. El monitor opcional usa esas mismas muestras con un nivel de reproducción independiente.
+**Micrófono del teléfono → PC:** `AndroidAudio` captura mediante `AudioRecord` y aplica la ganancia a las muestras efectivamente leídas. El trabajador de captura las convierte en PCM16 little endian y las coloca en una cola acotada. El único escritor TLS envía esas tramas. En Windows, el lector de red las encola y el trabajador de entrega llama a `WindowsAudioBackend`, que abre el destino elegido:
+
+| Destino de voz | Entrega Windows | Cómo recibe la voz otra aplicación |
+|---|---|---|
+| Entrada propia OscumaAudio | `IntegratedMicrophone` escribe al filtro KS propio | Abre **OscumaAudio Microphone** como captura; requiere el controlador propio firmado |
+| Dispositivo existente | WASAPI escribe al endpoint de reproducción seleccionado | Abre el endpoint de grabación del cable o el bus del mezclador configurado por el usuario |
+
+Se elige una de esas rutas; el backend no abre la entrada propia cuando se ha seleccionado un dispositivo existente. El monitor opcional recibe una copia con un nivel de reproducción independiente. La app enumera salidas de reproducción para el modo existente; no identifica por nombre una marca, no descubre automáticamente el extremo de grabación asociado y no intenta escribir a cualquier dispositivo que solo exponga captura.
 
 **Audio del PC → teléfono:** Windows captura directamente con WASAPI, encola PCM estéreo y lo envía desde su escritor TLS. Android recibe las tramas y su trabajador de reproducción alimenta `AudioTrack` sin bloquear esperando al otro sentido. Esta ruta no depende del controlador del micrófono ni crea una salida virtual.
 
@@ -31,7 +40,7 @@ La retirada de un mapeo propio vuelve a comprobar número de serie, transporte y
 La UI solo cambia valores compartidos. En Android, `AudioLevels` publica una instantánea inmutable mediante una referencia `volatile`; en Windows, los dos porcentajes se leen y escriben con `Volatile`. Modificar un nivel no cambia permisos, abre dispositivos ni reinicia la conexión. Los trabajadores usan el valor vigente al procesar el siguiente bloque.
 
 1. En Android, `PcmGain.apply` procesa únicamente las muestras devueltas por `AudioRecord.read`, antes de serializarlas. La ganancia del micrófono admite 0–200 % y limita los resultados a −32768…32767, evitando que el desbordamiento invierta la señal. Al 100 % conserva las muestras; por encima puede recortar sus picos.
-2. En Windows, el bloque de voz recibido llega intacto a `IntegratedMicrophone`. Si el monitor está habilitado, `LevelControlledPlayback` aplica su porcentaje de 0–100 % mediante `Pcm16Gain.ScaleCopy`. El escalado no modifica el bloque original: silenciar el monitor no silencia la entrada propia.
+2. En Windows, el bloque de voz recibido llega intacto al puente KS o al destino WASAPI existente seleccionado. Si el monitor está habilitado, `LevelControlledPlayback` aplica su porcentaje de 0–100 % mediante `Pcm16Gain.ScaleCopy`. El escalado no modifica el bloque original: silenciar el monitor no silencia la entrada propia ni el cable virtual.
 3. Para el sentido PC → Android, `WindowsAudioBackend` aplica el nivel de envío de 0–100 % al PCM capturado antes de encolarlo. Esto no cambia el volumen del dispositivo de salida de Windows.
 4. El trabajador de reproducción Android aplica su volumen de 0–100 % con `AudioTrack.setVolume` antes de escribir nuevas muestras. La Activity nunca llama directamente a `AudioRecord` ni modifica el `AudioTrack` activo.
 
@@ -67,6 +76,7 @@ Al detenerse una sesión se invalidan los dos estados, se cierran los sockets y 
 | Preferencias locales | `windows/AppPreferences.cs` | `AudioService.java`, `MainActivity.java` |
 | Reglas de captura, entrada y monitor | `windows/AudioRoutingOptions.cs` | Controles independientes de sesión |
 | Puente hacia el micrófono del sistema | `windows/IntegratedMicrophone.cs`, `MicrophoneProtocol.cs` | PCM mono por OAS1 |
+| Composición de voz y monitor; entrega al cable existente | `windows/MicrophonePlayback.cs`, `WindowsAudioBackend.cs` y reglas de `AudioRoutingOptions` | El mismo PCM mono por OAS1; no cambia el APK |
 | Controlador de entrada propio | `drivers/windows/` | No se necesita controlador adicional en Android |
 | Captura sin retorno propio | `windows/ProcessLoopbackCapture.cs` | Efecto nativo AEC opcional |
 | Persistencia de sesión al salir de la pantalla | Proceso de escritorio | `AudioService.java` |
@@ -76,7 +86,9 @@ Los archivos Android están en `android/app/src/main/java/com/oscuma/audioshare/
 
 ## Preferencias y estado de sesión
 
-Windows guarda puerto, identificadores de dispositivos, modo de captura y niveles en `%LOCALAPPDATA%\OscumaAudioShare\settings.json`. `AppPreferences` normaliza valores, limita el tamaño de lectura y rechaza esquemas desconocidos; `PreferencesFile` escribe un temporal y lo reemplaza al completar el guardado. La UI agrupa cambios próximos y guarda también al cerrar si quedan cambios del usuario. Abrir y cerrar sin editar conserva un archivo ilegible o de una versión futura. **Actualizar dispositivos** conserva los dispositivos seleccionados si siguen activos y, si faltan, elige una salida disponible.
+Windows guarda puerto, identificadores de dispositivos, modo de destino de voz, modo de captura y niveles en `%LOCALAPPDATA%\OscumaAudioShare\settings.json`. `AppPreferences` normaliza valores, limita el tamaño de lectura y rechaza esquemas desconocidos; `PreferencesFile` escribe un temporal y lo reemplaza al completar el guardado. La UI agrupa cambios próximos y guarda también al cerrar si quedan cambios del usuario. Abrir y cerrar sin editar conserva un archivo ilegible o de una versión futura.
+
+**Actualizar dispositivos** conserva los dispositivos seleccionados si siguen activos. Los selectores de captura y monitor pueden elegir una salida disponible si falta su selección. El destino de voz existente exige una selección explícita: inicialmente está vacío y, si su endpoint desaparece, no se sustituye por los altavoces predeterminados ni por otra salida. Se recuerda el modo y el ID, pero no se activa la transmisión al restaurarlos.
 
 Android guarda dirección, puerto y opción de eco al conectar, y guarda los niveles en `SharedPreferences` al ajustarlos. Los valores de nivel con tipo o rango inválido vuelven individualmente al 100 %. La Activity muestra primero los niveles guardados y, al vincularse, adopta el estado vigente de `AudioService`; una recreación de la pantalla no restaura una copia antigua sobre la sesión.
 
@@ -86,11 +98,15 @@ Estas preferencias nunca incluyen autorizaciones de transmisión, monitor habili
 
 El modo de exclusión usa `ActivateAudioInterfaceAsync` y `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`. Captura las aplicaciones de todos los dispositivos de reproducción, excluyendo OscumaAudio Share y sus procesos hijos. Así no vuelve a enviar directamente el micrófono que la propia app reproduce. Requiere build 20348 o posterior.
 
-El modo de dispositivo usa WASAPI loopback con PCM48k/16bit/estéreo y conversión de formato de Windows. La entrada propia no reproduce la voz: puede funcionar al mismo tiempo sin exigir otro dispositivo de salida. Solo el monitor opcional puede crear retorno digital; si está activo en el mismo dispositivo capturado, la sesión exige exclusión de proceso o un destino de monitor distinto. La regla se valida en `AudioRoutingOptions` tanto desde la interfaz como desde `ServerSession`.
+El modo de dispositivo usa WASAPI loopback con PCM48k/16bit/estéreo y conversión de formato de Windows. La entrada propia no reproduce la voz: puede funcionar al mismo tiempo sin exigir otro dispositivo de salida. El modo existente sí reproduce la voz en el endpoint elegido para alimentar su cable o mezclador. Si ese endpoint o el monitor opcional coincide con el dispositivo capturado, el modo simultáneo exige exclusión de proceso o destinos distintos. Las reglas se validan en `AudioRoutingOptions` tanto desde la interfaz como desde `ServerSession`.
+
+El monitor no puede apuntar al mismo endpoint que el destino existente, aunque esté activa la exclusión: sería una segunda entrega de las mismas muestras. Se rechaza esa configuración en vez de sumar dos copias. El modo de voz, sus destinos y el modo de captura se fijan para la sesión; los niveles continúan ajustándose en vivo. Cambiar el volumen del monitor no altera la voz entregada a la otra aplicación.
+
+WASAPI abre el dispositivo existente en modo compartido. La elección de un endpoint activo no demuestra que sea virtual, ni garantiza su formato o el funcionamiento del driver; los fallos al abrir o reproducir deben comunicarse como errores de audio. Un cable compatible entrega lo escrito a su extremo de grabación. Un dispositivo exclusivamente de captura requiere un mecanismo específico de alimentación y no recibe muestras a través de un `IAudioRenderClient` genérico. La app no modifica los dispositivos predeterminados de Windows ni incluye controladores de terceros.
 
 El puente enumera filtros KS de categoría audio y comprueba el identificador `ROOT\\OSCUMAAUDIO_MICROPHONE`; después consulta el contrato binario propio y su formato exacto. Un nombre visible o un dispositivo de otro producto no bastan. `BEGIN`, `WRITE` y `END` usan un token aleatorio; el controlador lo asocia al proceso productor. El ring PCM reside en memoria no paginada, está acotado a 100 ms y entrega silencio cuando falta audio. Cada cliente de captura tiene su cursor para no consumir las muestras de otro cliente.
 
-El código del controlador deriva de SysVAD, con un solo endpoint de captura y cero endpoints de reproducción registrados. Sigue pendiente obtener y probar un paquete firmado para distribución. Si falta el controlador, la app permite PC → teléfono y monitorización explícita, pero no declara disponible un micrófono del sistema. [Detalles del contrato y del instalador](microphone.md).
+El código del controlador deriva de SysVAD, con un solo endpoint de captura y cero endpoints de reproducción registrados. Sigue pendiente obtener y probar un paquete firmado para distribución. Si falta el controlador, la app permite PC → teléfono, usar un cable existente o monitorización explícita; no declara disponible la entrada propia. El nuevo destino no relaja su detección KS ni la validación de firma del instalador. [Guía de destinos, contrato e instalación](microphone.md).
 
 ## Ciclo de vida Android
 
@@ -104,6 +120,9 @@ La reducción de eco se solicita a `AcousticEchoCanceler` asociado a `AudioRecor
 
 ## Referencias de implementación
 
+- [Microsoft: WASAPI y direcciones de los endpoints](https://learn.microsoft.com/en-us/windows/win32/coreaudio/wasapi).
+- [VB-Audio: cable virtual entre reproducción y grabación](https://vb-audio.com/Cable/).
+- [VB-Audio: entradas y salidas de Voicemeeter](https://voicemeeter.com/quick-tips-voicemeeter-virtual-inputs-and-outputs-windows-10-and-up/).
 - [Microsoft: Wi-Fi Direct en aplicaciones de escritorio](https://learn.microsoft.com/en-us/windows-hardware/drivers/partnerapps/wi-fi-direct).
 - [Microsoft: usar API WinRT desde aplicaciones de escritorio](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps).
 - [Microsoft: ejemplo Wi-Fi Direct, anuncio y aceptación de conexiones](https://github.com/microsoft/Windows-universal-samples/blob/main/Samples/WiFiDirect/cs/Scenario1_Advertiser.xaml.cs).

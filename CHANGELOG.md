@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.1.0-alpha.6 · Windows
+
+- Alternativa temporal **Dispositivo existente (cable / mezclador virtual)** para entregar la voz del teléfono mediante WASAPI a un dispositivo de reproducción instalado. Otras aplicaciones seleccionan el extremo de grabación correspondiente, por ejemplo CABLE Input en OscumaAudio y CABLE Output en Discord.
+- Selector de todas las salidas activas, sin filtros por fabricante o nombre. Empieza sin destino seleccionado; un dispositivo ausente no se reemplaza por los altavoces predeterminados. Se recuerdan el modo y el identificador, manteniendo apagados los permisos de audio al abrir una sesión nueva.
+- Ruta existente independiente del controlador KS propio. Elegirla no abre la entrada propia ni utiliza el monitor como destino alternativo si falta el dispositivo elegido.
+- Monitor opcional y nivel independiente: la voz entregada al cable conserva las muestras originales de la red. Se rechaza un monitor que apunte al mismo destino y se bloquea el modo simultáneo que recapturaría el cable o el monitor, salvo exclusión del proceso para ese retorno directo.
+- Pruebas sintéticas de selección exclusiva, ausencia de fallback, conservación de PCM, cambios de nivel del monitor, liberación de destinos y fallos de apertura. El audio PC sigue capturándose directamente sin requerir una salida virtual.
+- Android y OAS1 no cambian. La aplicación Windows alpha.6 utiliza el **APK alpha.5** compatible; esta entrega no necesita un APK nuevo.
+
+**Estado de validación:** [pruebas y evidencia por revisión](docs/testing.md). La compatibilidad audible con cables/mezcladores reales sigue pendiente. Un endpoint exclusivamente de captura necesita un mecanismo de alimentación específico; no se promete inyección genérica en todos los drivers. La entrada propia mantiene versión 0.1.0.4, ABI 1 y los requisitos de firma e instalación existentes.
+
 ## 0.1.0-alpha.5
 
 - Selector de conexión en Windows y Android: red local/USB compartido, Wi-Fi Direct y USB mediante ADB. Las dos direcciones de audio conservan sus interruptores, niveles y funcionamiento simultáneo.

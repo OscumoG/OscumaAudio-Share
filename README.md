@@ -1,26 +1,28 @@
 # OscumaAudio Share
 
-**v0.1.0-alpha.5 · Windows + Android · audio en ambas direcciones**
+**Windows v0.1.0-alpha.6 · Android v0.1.0-alpha.5 compatible · audio en ambas direcciones**
 
-Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, el proyecto incorpora una entrada propia: **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
+Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, puedes elegir un **cable o mezclador virtual ya instalado**. El proyecto también conserva su entrada propia **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 
-**Estado de esta alpha:** las aplicaciones Windows y Android se compilan y el transporte bidireccional tiene pruebas automáticas. El código del micrófono propio, su puente y el instalador están incluidos, pero **todavía no se distribuye un paquete de controlador firmado y validado en hardware**. Sin él, puedes escuchar el PC y probar la monitorización de voz; el teléfono aún no aparecerá como micrófono del sistema. La interfaz muestra esta diferencia y no ofrece instalar un paquete ausente.
+**Estado de esta alpha:** Windows añade una alternativa temporal que entrega la voz a un dispositivo de reproducción existente mediante WASAPI. Un cable virtual lleva esa señal a su extremo de grabación, que eliges como micrófono en la aplicación de destino. No se incluye ni instala un controlador de terceros. El controlador propio sigue pendiente de firma de distribución y validación en hardware; su ausencia ya no impide usar un cable existente. Las pruebas automáticas y sus límites se detallan en [Pruebas y CI](docs/testing.md).
 
-Esta revisión incorpora **Wi-Fi Direct nativo y preparación de USB mediante ADB desde la interfaz**. Wi-Fi Direct es experimental hasta completar pruebas con adaptadores y teléfonos reales. USB mediante ADB requiere Android Platform-Tools instalado por separado, depuración USB y autorización del teléfono; no es un protocolo USB Accessory nativo.
+Esta revisión cambia únicamente Windows y mantiene el protocolo OAS1: **el APK alpha.5 sigue siendo compatible**. Conserva Wi-Fi Direct nativo y preparación de USB mediante ADB desde la interfaz. Wi-Fi Direct es experimental hasta completar pruebas con adaptadores y teléfonos reales. USB mediante ADB requiere Android Platform-Tools instalado por separado, depuración USB y autorización del teléfono; no es un protocolo USB Accessory nativo.
 
 ## Las dos rutas
 
 | Dirección | Implementación | Dispositivos virtuales |
 |---|---|---|
 | PC → teléfono | WASAPI loopback sobre la salida habitual; reproducción con AudioTrack en Android | No necesita salida virtual ni instalar el controlador del micrófono |
-| Teléfono → aplicaciones Windows | AudioRecord → TLS → puente KS → OscumaAudio Microphone | Una entrada virtual propia; requiere su controlador firmado |
+| Teléfono → aplicaciones Windows, dispositivo existente | AudioRecord → TLS → WASAPI → extremo de reproducción del cable o mezclador → extremo de grabación elegido en la otra app | Cable o mezclador virtual instalado por el usuario; no requiere el controlador propio |
+| Teléfono → aplicaciones Windows, entrada propia | AudioRecord → TLS → puente KS → OscumaAudio Microphone | Una entrada virtual propia; requiere su controlador firmado |
 | Escuchar tu voz en el PC | Monitor opcional a auriculares/altavoces | No crea una entrada de micrófono; está apagado por defecto |
 
-La voz no tiene que pasar por una salida de reproducción para llegar a la entrada propia. Por eso, con el controlador instalado y el monitor apagado, el modo simultáneo no exige dos dispositivos de salida, tampoco en Windows 10.
+El modo existente utiliza el extremo de reproducción del cable únicamente para entregar la voz. El audio PC → teléfono sigue capturándose directamente y no necesita una salida virtual. La ruta de entrada propia usa KS sin pasar por reproducción; con su controlador instalado y el monitor apagado, no exige dos salidas físicas para el modo simultáneo.
 
 ## Qué incluye
 
 - Aplicación Windows x64 en C#/.NET 8, con objetivo Windows 10 2004 (build 19041) o posterior, y APK Android nativo desde Android 8.0 (API 26).
+- Destino de voz seleccionable: **Entrada propia OscumaAudio** o **Dispositivo existente (cable / mezclador virtual)**. Este último muestra todas las salidas activas, sin depender de una marca o un nombre concreto.
 - Selector de red local/USB compartido, Wi-Fi Direct o USB mediante ADB. Preparar el enlace conserva el audio apagado.
 - Controles independientes de micrófono y audio PC, **Activar ambos** y **Pausar todo**.
 - Niveles ajustables durante la sesión, restablecimiento al 100 % y preferencias locales para la siguiente apertura.
@@ -41,21 +43,25 @@ La voz no tiene que pasar por una salida de reproducción para llegar a la entra
 
 Para conectar sin una red compartida o mediante cable, sigue la [guía de conexiones](docs/connections.md). Los controles de audio funcionan igual en las tres rutas.
 
-### Micrófono y audio al mismo tiempo
+### Usar un micrófono virtual existente
 
-Cuando esté disponible e instalado el paquete firmado de OscumaAudio Microphone:
+1. Con tu cable o mezclador virtual ya instalado, pulsa **Actualizar dispositivos** en Windows y elige **Dispositivo existente (cable / mezclador virtual)**.
+2. Selecciona el extremo de **reproducción** al que se enviará la voz. Con VB-CABLE, es **CABLE Input**. La lista empieza sin destino elegido; no se seleccionan automáticamente los altavoces predeterminados.
+3. En Discord, el juego u otra aplicación, selecciona el extremo de **grabación** del mismo cable. Con VB-CABLE, es **CABLE Output**. Mantén la salida habitual de Windows en tus altavoces o auriculares para capturar el audio PC.
+4. Conecta Android, activa el micrófono en ambos extremos y autorízalo en el teléfono. Para escuchar también el PC, pulsa **Activar ambos** en Windows y **Activar micrófono + audio del PC** en Android.
 
-1. Pulsa **Actualizar dispositivos** en Windows y confirma que el micrófono aparece como compatible.
-2. En Discord, el juego u otra aplicación, elige **OscumaAudio Microphone** como entrada. Mantén la salida de Windows en tus altavoces o auriculares habituales.
-3. Conecta Android como se indica arriba y pulsa **Activar ambos** en Windows y **Activar micrófono + audio del PC** en Android. Autoriza el micrófono cuando Android lo solicite.
-4. Apaga cualquier dirección para dejar funcionando la otra. **Pausar todo** conserva la conexión.
+El dispositivo se elige explícitamente. Si deja de estar disponible, revisa o vuelve a seleccionar el destino; la app no envía la voz a otra salida por su cuenta. Elegir unos altavoces físicos solo reproduce la voz: no los convierte en una entrada de micrófono. Un dispositivo que únicamente expone captura necesita una integración específica; no se promete inyección directa en cualquier driver, incluido WO Mic. [Guía de destinos y ejemplo de Voicemeeter](docs/microphone.md).
 
-Para probar la llegada de voz mientras el controlador no está disponible, activa **Escucharme en el PC** y elige auriculares. La aplicación lo identifica como monitorización; no equivale a un micrófono seleccionable por otras apps.
+### Usar la entrada propia
+
+Cuando esté disponible e instalado el paquete firmado, elige **Entrada propia OscumaAudio**, pulsa **Actualizar dispositivos** y confirma que aparece como compatible. Selecciona **OscumaAudio Microphone** como entrada de Discord o el juego. La ruta propia conserva sus comprobaciones de identidad, contrato y firma.
+
+**Escucharme en el PC** sigue siendo un monitor opcional, apagado inicialmente. Puede servir para probar la llegada de voz sin ninguna entrada virtual; no crea una entrada para otras aplicaciones. Apaga cualquier dirección para dejar funcionando la otra. **Pausar todo** conserva la conexión.
 
 | Micrófono | Audio PC | Resultado |
 |---|---|---|
 | Apagado | Apagado | Conectado, sin captura ni entrega de audio |
-| Activado | Apagado | Teléfono → entrada de Windows, o monitor si ese es el destino configurado |
+| Activado | Apagado | Teléfono → destino de voz elegido, o monitor si ese es el único destino configurado |
 | Apagado | Activado | PC → teléfono; no necesita permiso de micrófono |
 | Activado | Activado | Ambas direcciones simultáneas |
 
@@ -69,18 +75,18 @@ Los deslizadores muestran su porcentaje y se pueden ajustar sin desconectar ni r
 
 | Aplicación | Control | Rango | Afecta a |
 |---|---|---|---|
-| Android | Ganancia del micrófono | 0–200 % | La voz enviada a Windows, incluida su entrada propia y el monitor |
+| Android | Ganancia del micrófono | 0–200 % | La voz enviada a Windows: dispositivo existente o entrada propia y monitor |
 | Android | Volumen del audio del PC | 0–100 % | La reproducción del PC en el teléfono |
 | Windows | Nivel enviado al teléfono | 0–100 % | El audio capturado del PC que se transmite |
-| Windows | Volumen para escucharme en el PC | 0–100 % | Solo el monitor opcional de voz; no modifica la entrada propia |
+| Windows | Volumen para escucharme en el PC | 0–100 % | Solo el monitor opcional; no modifica la voz entregada al cable ni a la entrada propia |
 
 El **0 % silencia la señal**, pero mantiene la dirección habilitada. Para detener la captura y liberar sus dispositivos, usa el interruptor del micrófono o del audio PC. La ganancia del micrófono al 200 % duplica la amplitud y satura en los límites de PCM16; una voz fuerte puede recortarse y distorsionarse.
 
-Windows recuerda dispositivos seleccionados, puerto, modo de captura y niveles. Android recuerda dirección, puerto, opción de eco y niveles. No se guardan los interruptores de transmisión, la activación del monitor ni el código de emparejamiento. Abrir una sesión nueva siempre requiere habilitar sus direcciones. Al rotar Android o volver a su pantalla, los controles reflejan la sesión y los niveles actuales del servicio.
+Windows recuerda dispositivos seleccionados, modo de destino de voz, puerto, modo de captura y niveles. Android recuerda dirección, puerto, opción de eco y niveles. No se guardan los interruptores de transmisión, la activación del monitor ni el código de emparejamiento. Abrir una sesión nueva siempre requiere habilitar sus direcciones. Al rotar Android o volver a su pantalla, los controles reflejan la sesión y los niveles actuales del servicio.
 
 ### Monitorización y eco
 
-El micrófono propio no reproduce tu voz en los altavoces del PC. **Escucharme en el PC** es una opción separada y empieza apagada. Si activas el monitor y capturas el mismo dispositivo, se requiere la exclusión de OscumaAudio para evitar recapturarlo. La interfaz bloquea esa combinación cuando no es compatible.
+El micrófono propio no reproduce tu voz en los altavoces del PC. El modo existente sí escribe al destino elegido. Para ambas direcciones, ese destino y el monitor opcional deben ser distintos del dispositivo capturado, salvo que se use la exclusión de OscumaAudio. La interfaz bloquea las combinaciones que recapturarían directamente la voz. El monitor tampoco puede apuntar al mismo destino que el cable, porque entregaría dos copias de la voz.
 
 La exclusión de proceso requiere Windows build 20348 o posterior (habitual en Windows 11); captura todas las salidas y excluye OscumaAudio y sus procesos hijos. Windows 10 de escritorio 19045 utiliza la captura del dispositivo seleccionado. Ninguno de los dos modos crea una salida virtual.
 
@@ -112,7 +118,7 @@ dotnet publish windows/OscumaAudioShare.csproj -c Release -r win-x64 --self-cont
 
 La carpeta publicada incluye `OscumaAudioShare.exe`, sus dependencias y los scripts de instalación. Conserva la carpeta completa. No necesita un .NET instalado por separado. Compilar desde Linux es posible; ejecutar WASAPI, la interfaz y el puente KS requiere Windows.
 
-La compilación de la aplicación no instala ni genera por sí sola el controlador. Consulta [el micrófono propio](docs/microphone.md), [su proyecto WDK](drivers/windows/README.md) y [los requisitos del instalador](scripts/windows/README.md). Los artefactos de controlador sin firma se mantienen separados de las descargas de la aplicación.
+La compilación de la aplicación no instala ni genera por sí sola un controlador. Consulta [los destinos del micrófono](docs/microphone.md), [el proyecto WDK propio](drivers/windows/README.md) y [los requisitos del instalador](scripts/windows/README.md). Los artefactos propios sin firma se mantienen separados de las descargas; los controladores de terceros se obtienen e instalan por separado.
 
 ### Android
 
@@ -122,7 +128,7 @@ JDK 17, Gradle 8.9 y Android SDK 35:
 gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
 ```
 
-APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`. Usa firma de depuración; no es una distribución para tiendas. `targetSdk` es 34 y `compileSdk` es 35.
+APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`. La entrega Windows alpha.6 utiliza el APK **alpha.5**, sin cambios de protocolo ni de Android. Usa firma de depuración; no es una distribución para tiendas. `targetSdk` es 34 y `compileSdk` es 35.
 
 ### Pruebas y CI
 

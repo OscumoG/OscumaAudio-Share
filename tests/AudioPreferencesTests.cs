@@ -42,6 +42,7 @@ internal static class AudioPreferencesTests
             var preferred = new AppPreferences
             {
                 Port = 55000, CaptureDeviceId = "physical-speakers", MonitorDeviceId = "headphones",
+                MicrophoneMode = MicrophoneDestinationMode.ExistingDevice, ExistingDeviceId = "installed-virtual-render",
                 ExcludeOwnAudio = false, DesktopPercent = 37, MonitorPercent = 0
             };
             file.Save(preferred);
@@ -49,13 +50,22 @@ internal static class AudioPreferencesTests
             // Persistence must never contain session permission or a pairing secret.
             using (var json = JsonDocument.Parse(File.ReadAllText(path)))
             {
-                var allowed = new HashSet<string> { "SchemaVersion", "Port", "CaptureDeviceId", "MonitorDeviceId", "ExcludeOwnAudio", "DesktopPercent", "MonitorPercent" };
+                var allowed = new HashSet<string> { "SchemaVersion", "Port", "CaptureDeviceId", "MonitorDeviceId", "MicrophoneMode", "ExistingDeviceId", "ExcludeOwnAudio", "DesktopPercent", "MonitorPercent" };
                 Check.That(json.RootElement.EnumerateObject().All(p => allowed.Remove(p.Name)) && allowed.Count == 0,
                     "Unexpected session state is being persisted");
             }
             file.Save(preferred with { DesktopPercent = 65 });
             Check.That(file.Load(out _) == preferred with { DesktopPercent = 65 }, "Replacement lost valid preferences");
             Check.That(Directory.GetFiles(directory).Length == 1, "Saving preferences leaked temporary files");
+            File.WriteAllText(path, "{\"SchemaVersion\":1,\"Port\":55001,\"MonitorPercent\":45}");
+            var legacy = file.Load(out var legacyProblem);
+            Check.That(legacyProblem == null && legacy.Port == 55001 && legacy.MonitorPercent == 45 &&
+                legacy.MicrophoneMode == MicrophoneDestinationMode.Integrated && legacy.ExistingDeviceId == null,
+                "Older preferences should keep the integrated route without inventing an external destination");
+            file.Save(preferred with { MicrophoneMode = (MicrophoneDestinationMode)999, ExistingDeviceId = new string('x', 4097) });
+            var unknownRoute = file.Load(out _);
+            Check.That(unknownRoute.MicrophoneMode == MicrophoneDestinationMode.Integrated && unknownRoute.ExistingDeviceId == null &&
+                unknownRoute.Port == preferred.Port, "Invalid external routing preferences escaped normalization or lost unrelated settings");
             File.WriteAllText(path, "{\"Port\":1,\"DesktopPercent\":999,\"MonitorPercent\":-3,\"CaptureDeviceId\":\"\",\"MicEnabled\":true,\"PairCode\":\"do-not-restore\"}");
             var normalized = file.Load(out _);
             Check.That(normalized.Port == Protocol.DefaultPort && normalized.DesktopPercent == 100 && normalized.MonitorPercent == 100 && normalized.CaptureDeviceId == null,

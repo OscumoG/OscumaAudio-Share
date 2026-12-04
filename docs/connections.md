@@ -10,7 +10,7 @@ Las aplicaciones requieren Windows 10 2004 (build 19041) o posterior y Android 8
 | Wi-Fi Direct · experimental | **Wi-Fi Direct** | **Wi-Fi Direct** | Adaptadores compatibles, permisos Android y confirmación del teléfono en Windows |
 | Túnel por cable con ADB | **USB mediante ADB** | **USB mediante ADB** | Android Platform-Tools en Windows, depuración USB y autorización del PC |
 
-La captura del audio del PC sigue usando WASAPI sobre las salidas habituales y no necesita una salida virtual. Enviar la voz a otras aplicaciones de Windows sigue requiriendo la entrada propia [OscumaAudio Microphone](microphone.md), cuyo paquete firmado y validado aún está pendiente. Sin él se puede probar voz con el monitor opcional y escuchar el PC.
+La captura del audio del PC sigue usando WASAPI sobre las salidas habituales y no necesita una salida virtual. Windows alpha.6 permite enviar la voz a un **cable o mezclador virtual existente**, seleccionando su extremo de reproducción y usando su extremo de grabación en la aplicación de destino; el APK alpha.5 sigue siendo compatible. La entrada propia OscumaAudio Microphone permanece como alternativa pendiente de paquete firmado y validado. Consulta [la guía de destinos de voz](microphone.md); el monitor opcional sirve para escuchar la voz, pero por sí solo no crea un micrófono del sistema.
 
 ## Red local / USB compartido
 

@@ -10,6 +10,8 @@ internal sealed record AppPreferences
     public int Port { get; init; } = Protocol.DefaultPort;
     public string? CaptureDeviceId { get; init; }
     public string? MonitorDeviceId { get; init; }
+    public MicrophoneDestinationMode MicrophoneMode { get; init; } = MicrophoneDestinationMode.Integrated;
+    public string? ExistingDeviceId { get; init; }
     public bool ExcludeOwnAudio { get; init; } = true;
     public int DesktopPercent { get; init; } = 100;
     public int MonitorPercent { get; init; } = 100;
@@ -22,6 +24,8 @@ internal sealed record AppPreferences
             Port = Port is >= 1024 and <= 65535 ? Port : Protocol.DefaultPort,
             CaptureDeviceId = NormalizeId(CaptureDeviceId),
             MonitorDeviceId = NormalizeId(MonitorDeviceId),
+            MicrophoneMode = Enum.IsDefined(MicrophoneMode) ? MicrophoneMode : MicrophoneDestinationMode.Integrated,
+            ExistingDeviceId = NormalizeId(ExistingDeviceId),
             DesktopPercent = DesktopPercent is >= 0 and <= 100 ? DesktopPercent : 100,
             MonitorPercent = MonitorPercent is >= 0 and <= 100 ? MonitorPercent : 100
         };

@@ -3,6 +3,7 @@ using OscumaAudioShare;
 await ProtocolTests.Run();
 StateTests.Run();
 RoutingTests.Run();
+MicrophonePlaybackTests.Run();
 AudioPreferencesTests.Run();
 await UsbAdbTests.Run();
 MicrophoneProtocolTests.Run();
