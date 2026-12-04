@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/.gradle/
+**/build/
+**/local.properties
+**/.idea/
+*.user
+*.suo
+*.jks
+*.keystore
