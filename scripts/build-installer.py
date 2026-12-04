@@ -161,7 +161,12 @@ def main() -> None:
             f'!define FILE_VERSION "{file_version}"',
             f'!define OUTPUT_FILE "{nsis_text(str(output))}"',
             f'!define PAYLOAD_SIZE_KB {(payload.size + 1023) // 1024}',
-            f'!define GENERATED_DIR "{nsis_text(str(generated))}"',
+            # NSIS resolves !include paths differently on Windows. Supply native
+            # absolute paths instead of concatenating a separator in the script.
+            f'!define CHECK_PAYLOAD_INCLUDE "{nsis_text(str(generated / "check-payload.nsh"))}"',
+            f'!define INSTALL_FILES_INCLUDE "{nsis_text(str(generated / "install-files.nsh"))}"',
+            f'!define UNINSTALL_FILES_INCLUDE "{nsis_text(str(generated / "uninstall-files.nsh"))}"',
+            f'!define REMOVE_DIRECTORIES_INCLUDE "{nsis_text(str(generated / "remove-directories.nsh"))}"',
             f'!include "{nsis_text(str(REPOSITORY / "installer/windows/OscumaAudioShare.nsi"))}"',
         ]) + "\n", encoding="utf-8-sig")
         flag = "/" if os.name == "nt" else "-"

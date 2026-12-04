@@ -8,7 +8,7 @@ Unicode true
 !include "Sections.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
-!include "${GENERATED_DIR}/check-payload.nsh"
+!include "${CHECK_PAYLOAD_INCLUDE}"
 
 !define APP_ID "OscumaAudioShare.PerUser.v1"
 !define INSTALL_KEY "Software\OscumaAudioShare\Install"
@@ -86,7 +86,7 @@ Section "OscumaAudio Share (necesario)" ApplicationSection
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors InstallFilesFailed
 
-  !include "${GENERATED_DIR}/install-files.nsh"
+  !include "${INSTALL_FILES_INCLUDE}"
 
   ClearErrors
   SetOutPath "$INSTDIR"
@@ -153,7 +153,7 @@ Section "Uninstall"
   Call un.CheckUninstallLinks
   ; Do not retain the installation directory as this process's working folder.
   SetOutPath "$TEMP"
-  !include "${GENERATED_DIR}/uninstall-files.nsh"
+  !include "${UNINSTALL_FILES_INCLUDE}"
 
   ${If} $HadStartMenuShortcut == 1
     IfFileExists "${START_LINK}" 0 +4
@@ -180,7 +180,7 @@ Section "Uninstall"
   ClearErrors
   Delete "$INSTDIR\${MARKER}"
   IfErrors UninstallFilesFailed
-  !include "${GENERATED_DIR}/remove-directories.nsh"
+  !include "${REMOVE_DIRECTORIES_INCLUDE}"
   ${If} $HadStartMenuShortcut == 1
     RMDir "$SMPROGRAMS\OscumaAudio Share"
   ${EndIf}
