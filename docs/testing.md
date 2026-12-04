@@ -19,8 +19,9 @@ inventario de fuentes Concentus y QR tiene hashes fijados y licencias verificada
 El navegador ejecuta **los archivos de `ui/` que se empaquetan** con un puente
 nativo de prueba. Comprueba las órdenes de ambos hosts, máscaras de canales,
 DSP por fuente, límites de Opus, perfiles/tema, texto no ejecutable procedente
-de nombres de dispositivos y QR. Verifica seis secciones a anchos 320, 390,
-768 y 1280 px, en ambas plataformas, con texto al 125 %. También retrasa las
+de nombres de dispositivos y QR. Verifica las siete secciones a anchos 320, 390,
+768 y 1280 px, en ambas plataformas, con texto al 125 % y con fuentes de
+métricas diferentes (sistema y DejaVu Sans). También retrasa las
 respuestas nativas para comprobar que una segunda pulsación no vuelva a
 activar un canal a partir de una máscara antigua; Pausar todo sigue disponible.
 No se simula una conexión física en la vista de diseño.

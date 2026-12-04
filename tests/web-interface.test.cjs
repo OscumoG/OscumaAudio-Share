@@ -136,15 +136,23 @@ async function bridge(page, initial, platform) {
       await page.locator('[data-setting="fontScale"]').fill('125');await page.locator('[data-setting="fontScale"]').dispatchEvent('change');
       const enlargedFont=await page.locator('.setting-text>span').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
       assert.ok(Math.abs(enlargedFont/originalFont-1.25)<0.01,'Text scaling must resize the actual labels');
-      // All views remain reachable at narrow widths and large text, without a sideways page scroll.
-      for(const width of [320,390,768,1280]){
-        await page.setViewportSize({width,height:900});
-        for(const id of ['overview','audio','processing','connection','stats','preferences']){
-          await page.locator(`[data-page="${id}"]`).click();
-          const dimensions=await page.evaluate(()=>({width:innerWidth,document:document.documentElement.scrollWidth}));
-          assert.ok(dimensions.document<=dimensions.width+1,`${platform}/${id}/${width} overflow ${dimensions.document}`);
+      // System font metrics differ across Windows, Android and CI Linux. A
+      // wider fallback previously overflowed the 320px cards at 125% text.
+      for(const font of ['', '"DejaVu Sans", sans-serif']){
+        await page.evaluate(font=>{document.documentElement.style.fontFamily=font;},font);
+        for(const width of [320,390,768,1280]){
+          await page.setViewportSize({width,height:900});
+          for(const id of ['overview','audio','processing','connection','profiles','stats','preferences']){
+            if(id==='profiles'){
+              await page.locator('[data-page="overview"]').click();
+              await page.locator('[data-go="profiles"]').click();
+            } else await page.locator(`[data-page="${id}"]`).click();
+            const dimensions=await page.evaluate(()=>({width:innerWidth,document:document.documentElement.scrollWidth}));
+            assert.ok(dimensions.document<=dimensions.width+1,`${platform}/${id}/${width}/${font||'system'} overflow ${dimensions.document}`);
+          }
         }
       }
+      await page.evaluate(()=>document.documentElement.style.removeProperty('font-family'));
       await page.setViewportSize({width:1280,height:900});
       await page.evaluate(()=>{window.__state.devices.capture=[{id:'malicious',name:'<img src=x onerror="window.__injected=true">'}];window.__publish();});
       assert.equal(await page.evaluate(()=>window.__injected),undefined,'Device names must remain text');

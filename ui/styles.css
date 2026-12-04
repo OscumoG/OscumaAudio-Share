@@ -26,3 +26,16 @@
   .channel-level>.icon{display:none}.channel-level output{font-size:0.714286rem;min-width:28px}
   .channel-level>.small{font-size:0.642857rem;line-height:1.5}
 }
+
+/* System fonts have different intrinsic widths. Keep labels readable at the
+   largest text size instead of letting their minimum width escape a card. */
+button,input,select,textarea{min-width:0;max-width:100%}
+.stat-label,.pill{white-space:normal;overflow-wrap:anywhere}
+.profile-option>span:not(.profile-check),.mode-button>span,.card-header>div,
+.processing-title,.info-note>span,.detail-item>span{min-width:0;overflow-wrap:anywhere}
+.metric-table{table-layout:fixed}
+.metric-table td{overflow-wrap:anywhere}
+@media(max-width:630px){
+  .nav-label-text{max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:center}
+  .button{white-space:normal;overflow-wrap:anywhere}
+}
