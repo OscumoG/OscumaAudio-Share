@@ -2,6 +2,7 @@
 
 ## 0.1.0-alpha.6 · Windows
 
+- Instalador `.exe` por usuario, en español, con accesos directos y desinstalación. Conserva ajustes y archivos adicionales; incluye .NET y no instala controladores. La compilación automatizada prueba instalación, reinstalación y retirada en Windows. Distribución de desarrollo sin firma digital.
 - Alternativa temporal **Dispositivo existente (cable / mezclador virtual)** para entregar la voz del teléfono mediante WASAPI a un dispositivo de reproducción instalado. Otras aplicaciones seleccionan el extremo de grabación correspondiente, por ejemplo CABLE Input en OscumaAudio y CABLE Output en Discord.
 - Selector de todas las salidas activas, sin filtros por fabricante o nombre. Empieza sin destino seleccionado; un dispositivo ausente no se reemplaza por los altavoces predeterminados. Se recuerdan el modo y el identificador, manteniendo apagados los permisos de audio al abrir una sesión nueva.
 - Ruta existente independiente del controlador KS propio. Elegirla no abre la entrada propia ni utiliza el monitor como destino alternativo si falta el dispositivo elegido.

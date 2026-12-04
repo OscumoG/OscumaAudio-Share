@@ -104,6 +104,16 @@ El código de emparejamiento, TLS y los permisos independientes de micrófono y 
 
 La [guía de conexiones](docs/connections.md) explica los permisos, el cierre de enlaces y la conservación de mapeos ADB existentes. La app no incluye `adb.exe` ni modifica grupos Wi-Fi Direct ajenos.
 
+## Instalar la aplicación Windows
+
+Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.6.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado.
+
+Puedes desinstalarla desde las aplicaciones instaladas de Windows o con `Uninstall.exe` dentro de su carpeta. Se conservan tus preferencias y los archivos adicionales que hayas colocado allí. Para reinstalar, cierra primero OscumaAudio y utiliza la misma ubicación; para una instalación nueva, elige una carpeta vacía llamada `OscumaAudioShare`.
+
+Es un instalador de desarrollo **sin firma digital de distribución**. No incluye ni instala controladores de micrófono, ADB o cables virtuales. La opción **Dispositivo existente** utiliza el cable o mezclador que ya tengas instalado. El APK alpha.5 sigue siendo compatible. También se conserva la distribución portátil ZIP.
+
+La [guía del instalador](installer/windows/README.md) explica su compilación y las comprobaciones en Windows.
+
 ## Compilar
 
 ### Aplicación Windows
@@ -138,4 +148,4 @@ Consulta [las pruebas y sus límites](docs/testing.md). GitHub Actions construye
 
 Lee [las conexiones](docs/connections.md), [la arquitectura](docs/architecture.md), [el protocolo de red](docs/protocol.md) y [el registro de cambios](CHANGELOG.md).
 
-Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles y de Wi-Fi Direct/USB en hardware; USB Accessory nativo sin depuración; Opus, sincronización de relojes y DSP avanzado; perfiles/configuración extensa; instalador final y Linux. El controlador mantiene la versión 0.1.0.4 y ABI 1. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.
+Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles y de Wi-Fi Direct/USB en hardware; USB Accessory nativo sin depuración; Opus, sincronización de relojes y DSP avanzado; perfiles/configuración extensa; firma de la distribución Windows y Linux. El controlador mantiene la versión 0.1.0.4 y ABI 1. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.

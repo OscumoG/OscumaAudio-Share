@@ -59,6 +59,16 @@ La tabla conserva la evidencia de las revisiones anteriores. Para la descarga Wi
 
 ## Controlador e instalación
 
+### Instalador de la aplicación
+
+El paquete `.exe` de Windows alpha.6 se genera desde la publicación autocontenida con NSIS. El generador tiene pruebas de nombres y rutas de Windows, colisiones de mayúsculas, enlaces, archivos reservados, inventario incompleto y escape de nombres que contienen `$`.
+
+El job Windows de `build.yml` también ejecuta instalación silenciosa, reinstalación y desinstalación en un directorio desechable con espacios. Comprueba hashes de todos los archivos, registro HKCU, accesos directos y ausencia de inicio automático de la app en modo silencioso. Prueba rechazo de archivos bloqueados, carpeta ajena y junctions, y conservación de preferencias y archivos adicionales. Solo publica el artefacto del instalador cuando estas comprobaciones terminan correctamente. Consulta la ejecución de la revisión exacta en la PR y `VERSION.txt`; estas pruebas no equivalen a audio físico ni a instalar un controlador.
+
+La distribución del instalador todavía no tiene firma Authenticode. La [guía de instalación](../installer/windows/README.md) describe el alcance, la compilación y la prueba; el instalador de la aplicación no modifica los requisitos del controlador propio.
+
+### Controlador de micrófono
+
 El proyecto [drivers/windows](../drivers/windows/README.md) tiene su propio workflow WDK y pruebas nativas del ring PCM. La preparación aplica cambios a una revisión fijada de SysVAD. Las pruebas del ring cubren bytes exactos, varios lectores, desbordamiento, silencio por falta de muestras e invalidación de generaciones; no cargan código kernel.
 
 La alpha.6 no modifica el controlador propio ni su contrato: mantiene versión **0.1.0.4 y ABI 1**. Tampoco relaja comprobaciones de firma o instalación. La evidencia WDK previa no equivale a una validación del controlador instalado ni de la ruta a dispositivos de terceros.

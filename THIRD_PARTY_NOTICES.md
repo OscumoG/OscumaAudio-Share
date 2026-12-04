@@ -39,3 +39,11 @@ El código de [C#/WinRT](https://github.com/microsoft/CsWinRT), del que procede 
 ## Android Platform-Tools / ADB
 
 El asistente USB llama una instalación de `adb.exe` seleccionada o localizada en el equipo del usuario. No se incluye ni se descarga ADB en los paquetes de OscumaAudio Share. Android Platform-Tools se obtiene de [Android Developers](https://developer.android.com/tools/releases/platform-tools) bajo sus propios términos.
+
+## Instalador Windows: NSIS
+
+El instalador `.exe` se construye con NSIS 3.11 y utiliza compresión zlib. El runtime del instalador, sus componentes estándar y este compresor se distribuyen bajo la licencia zlib/libpng. Se conserva el aviso de NSIS en `docs/licenses/NSIS-LICENSE.txt`. No se utiliza el módulo de compresión LZMA en este instalador.
+
+Copyright (C) 1999-2025 Nullsoft and Contributors.
+
+Proyecto y términos: https://nsis.sourceforge.io/ y https://nsis.sourceforge.io/License

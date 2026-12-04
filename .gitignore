@@ -11,3 +11,5 @@
 artifacts/
 .tests-out/
 *.class
+**/__pycache__/
+*.pyc

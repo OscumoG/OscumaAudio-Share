@@ -17,6 +17,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Validate Windows PowerShell installer without installing a driver
         shell: powershell
         run: |
@@ -37,9 +40,54 @@ jobs:
           Copy-Item docs -Destination publish/windows/docs -Recurse -Force
           $oasDriverDocs = New-Item -ItemType Directory -Path publish/windows/drivers/windows -Force
           Copy-Item drivers/windows/README.md, drivers/windows/LICENSE-MS-PL.txt -Destination $oasDriverDocs.FullName
+          $oasInstallerDocs = New-Item -ItemType Directory -Path publish/windows/installer/windows -Force
+          Copy-Item installer/windows/README.md -Destination $oasInstallerDocs.FullName
           $oasDotnetFolder = Split-Path (Get-Command dotnet).Source
           Copy-Item (Join-Path $oasDotnetFolder 'LICENSE.txt') publish/windows/DOTNET-LICENSE.txt
           Copy-Item (Join-Path $oasDotnetFolder 'ThirdPartyNotices.txt') publish/windows/DOTNET-ThirdPartyNotices.txt
+          [xml]$oasProject = Get-Content windows/OscumaAudioShare.csproj -Raw
+          $oasVersion = [string]$oasProject.Project.PropertyGroup.Version
+          @(
+            "OscumaAudio Share $oasVersion (Windows x64)"
+            "Commit: $env:GITHUB_SHA"
+            "Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          ) | Set-Content publish/windows/VERSION.txt -Encoding utf8
+      - name: Install NSIS 3.11 compiler
+        shell: pwsh
+        run: |
+          choco upgrade nsis.install --version=3.11.0 --allow-downgrade --yes --no-progress --limit-output
+          if ($LASTEXITCODE -notin @(0, 1641, 3010)) { throw "NSIS installation failed with exit code $LASTEXITCODE." }
+          $oasMakeNsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          if (-not (Test-Path -LiteralPath $oasMakeNsis -PathType Leaf)) { throw 'makensis.exe was not installed.' }
+          $oasNsisVersion = (& $oasMakeNsis /VERSION | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $oasNsisVersion -notmatch '^v3\.11(?:\D|$)') { throw "Unexpected NSIS compiler: $oasNsisVersion" }
+      - name: Build Windows application installer
+        id: windows_installer
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p 'test_installer_payload.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Installer payload validation tests failed.' }
+          [xml]$oasProject = Get-Content windows/OscumaAudioShare.csproj -Raw
+          $oasVersion = [string]$oasProject.Project.PropertyGroup.Version
+          $oasMakeNsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          $oasOutput = "publish/installer/OscumaAudioShare-Setup-x64-v$oasVersion.exe"
+          python scripts/build-installer.py --payload publish/windows --output $oasOutput --makensis $oasMakeNsis
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed with exit code $LASTEXITCODE." }
+          $oasHash = (Get-FileHash -LiteralPath $oasOutput -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$oasHash  $([IO.Path]::GetFileName($oasOutput))" | Set-Content publish/installer/SHA256SUMS.txt -Encoding ascii
+          "installer_path=$oasOutput" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "app_version=$oasVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Test actual Windows installer and uninstaller
+        shell: pwsh
+        env:
+          OAS_INSTALLER_PATH: ${{ steps.windows_installer.outputs.installer_path }}
+          OAS_APP_VERSION: ${{ steps.windows_installer.outputs.app_version }}
+        run: ./scripts/windows/test-app-installer.ps1 -InstallerPath $env:OAS_INSTALLER_PATH -PayloadPath publish/windows -ExpectedVersion $env:OAS_APP_VERSION
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OscumaAudioShare-Setup-Windows-x64-alpha
+          path: publish/installer/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: OscumaAudioShare-Windows-x64-alpha
