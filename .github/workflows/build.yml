@@ -7,7 +7,8 @@ permissions:
   contents: read
 jobs:
   interface:
-    runs-on: ubuntu-latest
+    # Match the supported OS of the pinned browser used by the UI regression suite.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
