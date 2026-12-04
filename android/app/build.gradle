@@ -8,17 +8,21 @@ android {
         applicationId 'com.oscuma.audioshare'
         minSdk 26
         targetSdk 34
-        versionCode 9
-        versionName '0.1.0-alpha.9'
+        versionCode 10
+        versionName '0.1.0-alpha.10'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all { testLogging.events 'passed', 'skipped', 'failed' }
+    }
 }
 
-// Package the same canonical license and attribution that ship with Windows.
-def audioShareLicenseNames = ['AudioShare-Apache-2.0.txt', 'AudioShare-NOTICE.txt', 'ZXing-Android-Apache-2.0.txt', 'ZXing-Core-LICENSE.txt', 'ZXing-NOTICE.txt', 'Concentus-LICENSE.txt', 'QRCode-LICENSE.txt']
+// Package canonical notices for shared components and Android runtime dependencies.
+def audioShareLicenseNames = ['AudioShare-Apache-2.0.txt', 'AudioShare-NOTICE.txt', 'ZXing-Android-Apache-2.0.txt', 'ZXing-Core-LICENSE.txt', 'ZXing-NOTICE.txt', 'Concentus-LICENSE.txt', 'QRCode-LICENSE.txt', 'AndroidX-NOTICE.txt']
 def audioShareLicenseSource = rootProject.file('../docs/licenses')
 def audioShareLicenseAssets = layout.buildDirectory.dir('generated/audioShareLicenseAssets')
 def syncAudioShareLicenses = tasks.register('syncAudioShareLicenses', Sync) {
@@ -49,7 +53,16 @@ android.sourceSets.main.assets.srcDir(webUiAssets)
 tasks.named('preBuild').configure { dependsOn(syncWebUi) }
 
 // Native QR capture; camera opens only after the user chooses Scan QR.
-dependencies { implementation 'com.journeyapps:zxing-android-embedded:4.3.0' }
+dependencies {
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    // JourneyApps 4.3.0's published POM omits these runtime dependencies.
+    // Keep them in the application APK, not only on the unit-test classpath.
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.fragment:fragment:1.8.6'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
 
 // Managed Opus implementation shared with the protocol regression suite.
 android.sourceSets.main.java.srcDir(rootProject.file('../third_party/concentus/java'))

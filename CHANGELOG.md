@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.1.0-alpha.10 · Android
+
+- Corrige el cierre al abrir **Escanear QR**: el APK alpha.9 omitía las clases AndroidX que JourneyApps necesita para comprobar y pedir permiso de cámara. Se declaran explícitamente las dependencias de ejecución que faltan en el POM publicado de JourneyApps 4.3.0.
+- Comprobación del DEX del APK distribuido: exige definiciones reales de las clases de permisos y de integración del escáner; las dependencias de las pruebas no pueden ocultar un APK incompleto.
+- Pruebas de la actividad nativa del escáner con Robolectric, además de las comprobaciones del formulario y del contenido QR existentes.
+- Android pasa a versionCode 10. Compatible con Windows alpha.9; el protocolo y los controles de audio conservan su comportamiento.
+
 ## 0.1.0-alpha.9
 
 - Panel compartido HTML/CSS/JavaScript, empaquetado para Windows/WebView2 y Android/WebView, con navegación, tarjetas, medidores, tema claro/oscuro/sistema, cuatro acentos, densidad y escala de texto. Sin dependencias remotas de interfaz; fallback nativo básico en Windows si falta WebView2 Runtime.

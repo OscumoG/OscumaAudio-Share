@@ -1,6 +1,8 @@
 # OscumaAudio Share
 
-**Windows y Android v0.1.0-alpha.9 · interfaz web local · PCM/Opus · audio en ambas direcciones**
+**Windows v0.1.0-alpha.9 · Android v0.1.0-alpha.10 · interfaz web local · PCM/Opus · audio en ambas direcciones**
+
+**Corrección Android alpha.10:** incluye las dependencias nativas que faltaban y provocaban el cierre al abrir el escáner QR. Funciona con Windows alpha.9. [Detalle y pruebas](docs/testing.md#corrección-del-escáner-android-alpha10).
 
 Una interfaz **HTML, CSS y JavaScript compartida**, empaquetada dentro de las dos aplicaciones: panel principal, dispositivos, procesamiento, conexión, perfiles, estadísticas y preferencias. Diseño adaptable, tema oscuro/claro/sistema, cuatro acentos, tamaño de texto y navegación por teclado. El audio y los permisos siguen en el motor nativo C#/Java; no se carga un sitio externo. [Guía de ajustes y uso](docs/settings.md).
 
@@ -155,10 +157,11 @@ La compilación de la aplicación no instala ni genera por sí sola un controlad
 JDK 17, Gradle 8.9 y Android SDK 35:
 
 ```sh
-gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
+gradle -p android :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+python scripts/check-android-qr-apk.py android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.9** (versionCode 9). Incluye el panel local en `assets/ui/` y las licencias en `assets/licenses/`. Usa firma de depuración; no es una distribución para tiendas. Los entornos de desarrollo y los trabajos de CI pueden utilizar certificados distintos: Android solo permite actualizar una instalación con una firma compatible. Si rechaza el APK por ese motivo, exporta los ajustes disponibles antes de desinstalar la versión anterior. `targetSdk` es 34 y `compileSdk` es 35.
+APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.10** (versionCode 10). Incluye el panel local en `assets/ui/` y las licencias en `assets/licenses/`. Usa firma de depuración; no es una distribución para tiendas. Los entornos de desarrollo y los trabajos de CI pueden utilizar certificados distintos: Android solo permite actualizar una instalación con una firma compatible. Si rechaza el APK por ese motivo, exporta los ajustes disponibles antes de desinstalar la versión anterior. `targetSdk` es 34 y `compileSdk` es 35.
 
 ### Pruebas y CI
 

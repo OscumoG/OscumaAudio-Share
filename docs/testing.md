@@ -1,4 +1,47 @@
-# Pruebas y límites: Windows y Android alpha.9
+# Pruebas y límites: Windows alpha.9 y Android alpha.10
+
+## Corrección del escáner Android alpha.10
+
+El APK distribuido de alpha.9 contenía referencias a AndroidX, pero ninguna
+definición de esas clases. El POM publicado por JourneyApps 4.3.0 solo declara
+ZXing Core y omite sus dependencias de implementación AndroidX. El código real
+de `CaptureManager.openCameraWithPermission()` llama a `ContextCompat` al
+reanudar el escáner, incluso si el permiso de cámara ya está concedido.
+
+Se reprodujo `NoClassDefFoundError: androidx/core/content/ContextCompat`
+ejecutando ese método del AAR real con el classpath incompleto de alpha.9.
+Esta reproducción aísla el enlace de clases en JVM; no utiliza una cámara física.
+Además, las dos pruebas iniciales de `CaptureActivity` bajo Robolectric con
+Android 14/API 34 y recursos reales fallaron con el mismo error en
+`CaptureManager.openCameraWithPermission()` al ejecutar `onResume()`.
+La solución declara las dependencias AndroidX en la aplicación.
+
+`scripts/check-android-qr-apk.py` inspecciona las **definiciones** de todos los
+DEX del APK, no solo sus referencias. El APK alpha.9 entregado falla por cinco
+clases ausentes: `ContextCompat`, `ActivityCompat`, `Fragment`,
+`FragmentActivity` y `ActivityResultContract`. Esta comprobación se ejecuta
+en CI sobre el mismo archivo que se publica como artefacto.
+
+Las pruebas Android de `QrCaptureActivityTest` ejecutan la actividad real de
+JourneyApps con recursos Android bajo Robolectric. Son complementarias al
+análisis del APK: las dependencias de pruebas pueden añadir clases a su propio
+classpath que no forman parte de la aplicación distribuida. El reconocimiento
+óptico, la vista previa y el comportamiento de la cámara de cada fabricante
+requieren comprobación en un teléfono.
+
+Con las dependencias corregidas pasan los cinco casos de Android 14/API 34:
+inflado y petición de permiso, cancelación, denegación con explicación,
+permiso concedido con liberación al pausar y devolución de un resultado QR
+sintético por el callback real del escáner hasta `PairingRequest`.
+
+```sh
+gradle -p android :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+python scripts/check-android-qr-apk.py android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Android alpha.10 conserva la compatibilidad con Windows alpha.9. Escanear
+solo prepara los datos; conectar y habilitar cada canal siguen siendo acciones
+explícitas del usuario.
 
 ## Validación de alpha.9
 

@@ -1,0 +1,62 @@
+OscumaAudio Share — AndroidX y dependencias de ejecución del escáner QR
+
+Esta distribución incluye componentes binarios de los siguientes proyectos,
+sin modificaciones a sus fuentes. Este aviso identifica su procedencia y no
+modifica las licencias originales.
+
+ANDROIDX / ANDROID JETPACK
+
+Dependencias directas:
+  androidx.core:core:1.15.0
+  androidx.activity:activity:1.10.1
+  androidx.fragment:fragment:1.8.6
+
+También se incluyen sus componentes AndroidX transitivos de anotaciones,
+colecciones, concurrencia, ciclo de vida, estado guardado, vistas y soporte de
+interfaz, trazas, arranque y perfiles de ejecución.
+
+The Android Open Source Project y colaboradores.
+Licencia: Apache License, Version 2.0.
+Proyecto: https://android.googlesource.com/platform/frameworks/support/
+Licencia del proyecto:
+https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/LICENSE.txt
+Metadatos oficiales de las versiones directas:
+https://dl.google.com/dl/android/maven2/androidx/core/core/1.15.0/core-1.15.0.pom
+https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.10.1/activity-1.10.1.pom
+https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.8.6/fragment-1.8.6.pom
+
+KOTLIN STANDARD LIBRARY Y KOTLINX.COROUTINES
+
+Dependencias transitivas de AndroidX utilizadas en tiempo de ejecución.
+JetBrains s.r.o., autores y colaboradores de Kotlin.
+Licencia: Apache License, Version 2.0.
+Proyectos y licencias:
+https://github.com/JetBrains/kotlin
+https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt
+https://github.com/Kotlin/kotlinx.coroutines
+https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt
+
+JETBRAINS JAVA ANNOTATIONS
+
+JetBrains s.r.o. y colaboradores.
+Licencia: Apache License, Version 2.0.
+Proyecto y licencia:
+https://github.com/JetBrains/java-annotations
+https://github.com/JetBrains/java-annotations/blob/master/LICENSE.txt
+
+GUAVA LISTENABLEFUTURE
+
+La interfaz ListenableFuture se incorpora mediante AndroidX Concurrent Futures.
+Google y colaboradores de Guava.
+Licencia: Apache License, Version 2.0.
+Proyecto: https://github.com/google/guava
+Metadatos oficiales de licencia heredados por listenablefuture:1.0:
+https://repo.maven.apache.org/maven2/com/google/guava/guava-parent/26.0-android/guava-parent-26.0-android.pom
+
+TEXTO DE LICENCIA
+
+La licencia Apache License, Version 2.0 completa se distribuye junto a este
+aviso en AudioShare-Apache-2.0.txt, dentro del mismo directorio de licencias
+del APK. Su aplicación a los componentes anteriores es independiente del
+nombre de ese archivo. Los créditos de ZXing Android Embedded y ZXing Core
+se conservan por separado en ZXing-NOTICE.txt y sus archivos de licencia.

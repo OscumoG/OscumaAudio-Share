@@ -376,7 +376,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         String text = readAsset("licenses/AudioShare-NOTICE.txt") + "\n\n" + readAsset("licenses/AudioShare-Apache-2.0.txt")
                 + "\n\n" + readAsset("licenses/ZXing-NOTICE.txt") + "\n\n" + readAsset("licenses/ZXing-Android-Apache-2.0.txt")
                 + "\n\n" + readAsset("licenses/ZXing-Core-LICENSE.txt") + "\n\n" + readAsset("licenses/Concentus-LICENSE.txt")
-                + "\n\n" + readAsset("licenses/QRCode-LICENSE.txt");
+                + "\n\n" + readAsset("licenses/QRCode-LICENSE.txt") + "\n\n" + readAsset("licenses/AndroidX-NOTICE.txt");
         TextView content = new TextView(this); content.setText(text); content.setTextSize(12); content.setTextIsSelectable(true);
         int padding = Math.round(16 * getResources().getDisplayMetrics().density); content.setPadding(padding, padding, padding, padding);
         ScrollView scroll = new ScrollView(this); scroll.addView(content);
