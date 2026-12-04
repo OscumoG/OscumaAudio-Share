@@ -6,10 +6,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.1.0-alpha.2</Version>
+    <Version>0.1.0-alpha.3</Version>
     <AssemblyName>OscumaAudioShare</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../scripts/install-microphone.ps1" Link="scripts/install-microphone.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../scripts/windows/MicrophoneDriverInstaller.cs" Link="scripts/windows/MicrophoneDriverInstaller.cs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../scripts/windows/README.md" Link="scripts/windows/README.md" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

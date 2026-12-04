@@ -1,4 +1,4 @@
-# Pruebas y límites de la alpha.2
+# Pruebas y límites de la alpha.3
 
 ## Ejecutar las pruebas
 
@@ -29,20 +29,35 @@ dotnet run --project tests/ProtocolSmoke.csproj
 - Desconexión iniciada en cada extremo, liberación de todos los dispositivos y apertura de una sesión nueva.
 - Rechazo de secreto o huella de certificado incorrectos antes de abrir dispositivos.
 - Tramas truncadas, tipos/bits desconocidos y longitudes inválidas, negativas o excesivas.
+- Rutas independientes: audio PC sin controlador ni destino de voz; micrófono propio sin salida virtual; ambas direcciones en Windows 10 con monitor apagado; detección de retorno solo cuando el monitor está activo.
+- Contrato KS con fixtures binarios: GUID, versión, formato, tamaños, token no nulo, bits desconocidos y PCM acotado. Se prueba el serializador real del puente; no se simula la detección de un controlador instalado.
+- Manifiesto del instalador: nombres exactos, hashes inválidos, archivos ausentes y modificación de INF, SYS o CAT. Las pruebas usan la misma validación de archivos que el instalador y no invocan instalación ni API criptográficas de Windows.
 
 La suite se ejecuta en CI sobre Windows para incluir Schannel en el intercambio con Java; también se ejecutó localmente en Linux. La compilación local Windows se realiza con `EnableWindowsTargeting`; no ejecuta la interfaz ni WASAPI.
+
+## Controlador e instalación
+
+El proyecto [drivers/windows](../drivers/windows/README.md) tiene su propio workflow WDK y pruebas nativas del ring PCM. La preparación aplica cambios a una revisión fijada de SysVAD. Las pruebas del ring cubren bytes exactos, varios lectores, desbordamiento, silencio por falta de muestras e invalidación de generaciones; no cargan código kernel.
+
+Compilar la aplicación, el helper o el ring no demuestra que un `.sys` funcione. La compilación WDK y la validación del INF se comprueban por separado en Windows. Sus artefactos se identifican como **sin firma** y no se incluyen como controlador instalable en el paquete de la app.
+
+Pendiente en un equipo Windows autorizado: firma de distribución, pertenencia al catálogo bajo la política de Windows, instalación/actualización con SetupAPI, enumeración KS, apertura de captura desde otra app, suspensión/reanudación, varios clientes, desconexión y cierre abrupto del productor. El instalador conserva la política de ejecución de PowerShell; la distribución final necesita un instalador firmado o incorporar el helper a un ejecutable firmado.
 
 ## Comprobar en hardware
 
 | Caso | Pasos | Resultado esperado |
 |---|---|---|
 | Recepción sola | Denegar permiso de micrófono, activar solo audio PC en ambos | Se escucha el PC; indicador de captura Android apagado |
-| Micrófono solo | Autorizar micrófono, activar solo esa dirección | Voz en el destino elegido en Windows |
-| Ambas | Activar ambas, reproducir música y hablar | Música en Android y voz en el destino de Windows simultáneamente |
+| Controlador ausente | Iniciar sin paquete del micrófono y activar audio PC | Audio PC disponible; micrófono del sistema marcado como no disponible |
+| Micrófono solo | Instalar paquete firmado, autorizar micrófono, activar solo esa dirección | Voz en OscumaAudio Microphone; no se reproduce por los altavoces |
+| Ambas | Con el controlador, activar ambas, reproducir música y hablar | Música en Android y voz en la entrada de Windows simultáneamente |
 | Interruptores | Apagar alternativamente cada dirección | La otra continúa; se libera la dirección apagada |
-| Windows 11 | Usar captura sin retorno propio y el mismo destino de reproducción | No hay retorno digital directo de la propia app |
-| Windows 10 | Captura y destino de micrófono distintos | Ambas funcionan; una ruta que se realimenta queda bloqueada |
-| Otra aplicación | Enviar a cable virtual y elegirlo como entrada en la app | El micrófono del teléfono llega a la app |
+| Windows 11 | Activar el monitor y captura con exclusión de OscumaAudio | No hay retorno digital directo del monitor |
+| Windows 10 | Micrófono propio y monitor apagado, una sola salida física | Ambas direcciones no exigen dispositivos de salida distintos |
+| Monitor en Windows 10 | Monitor y captura del mismo dispositivo sin exclusión | Se explica y bloquea la combinación que se realimentaría |
+| Otra aplicación | Elegir OscumaAudio Microphone como entrada | La voz del teléfono llega a la app, sin cable de reproducción intermedio |
+| Varios clientes | Dos apps capturan la entrada propia | Ambas reciben la voz, sin dividirse los bloques de PCM |
+| Productor detenido | Apagar micrófono o cerrar proceso Windows | Silencio, sin tono de prueba ni reproducción de una cola anterior |
 | Segundo plano | Bloquear, rotar y cambiar de app Android | La sesión sigue; controles reflejan el estado al volver |
 | Detener | Acción de la notificación y quitar de recientes | Conexión cerrada, micrófono liberado |
 | Caída de red | Cortar Wi-Fi o desconectar USB durante transmisión | Se detiene por error/timeout; no queda captura indefinida |

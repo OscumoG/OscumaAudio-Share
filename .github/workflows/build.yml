@@ -17,6 +17,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Validate Windows PowerShell installer without installing a driver
+        shell: powershell
+        run: |
+          $oasParseTokens = $null
+          $oasParseErrors = $null
+          $oasInstallerPath = (Resolve-Path 'scripts/install-microphone.ps1').Path
+          $null = [System.Management.Automation.Language.Parser]::ParseFile($oasInstallerPath, [ref]$oasParseTokens, [ref]$oasParseErrors)
+          if ($oasParseErrors.Count -ne 0) { throw ($oasParseErrors | Out-String) }
+          Add-Type -Path 'scripts/windows/MicrophoneDriverInstaller.cs'
       - name: Test real Windows TLS against Java duplex session
         shell: bash
         run: bash scripts/test-duplex.sh
@@ -24,7 +33,10 @@ jobs:
       - name: Include instructions and third party notices
         shell: pwsh
         run: |
-          Copy-Item README.md, THIRD_PARTY_NOTICES.md -Destination publish/windows/
+          Copy-Item README.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md -Destination publish/windows/
+          Copy-Item docs -Destination publish/windows/docs -Recurse -Force
+          $oasDriverDocs = New-Item -ItemType Directory -Path publish/windows/drivers/windows -Force
+          Copy-Item drivers/windows/README.md, drivers/windows/LICENSE-MS-PL.txt -Destination $oasDriverDocs.FullName
           $oasDotnetFolder = Split-Path (Get-Command dotnet).Source
           Copy-Item (Join-Path $oasDotnetFolder 'LICENSE.txt') publish/windows/DOTNET-LICENSE.txt
           Copy-Item (Join-Path $oasDotnetFolder 'ThirdPartyNotices.txt') publish/windows/DOTNET-ThirdPartyNotices.txt

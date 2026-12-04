@@ -4,6 +4,11 @@ namespace OscumaAudioShare;
 internal interface IAudioBackend
 {
     bool SupportsDuplex => true;
+    void ValidateFlags(int flags)
+    {
+        if (flags == 3 && !SupportsDuplex)
+            throw new InvalidOperationException("La ruta de audio seleccionada no admite ambas direcciones.");
+    }
     IAudioCapture CreateCapture(Action<byte[]> onData, Action<Exception> onError);
     IAudioPlayback CreatePlayback(Action<Exception> onError);
 }

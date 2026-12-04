@@ -1,0 +1,55 @@
+name: Build capture-only Windows microphone driver
+on:
+  push:
+    paths:
+      - 'drivers/windows/**'
+      - '.github/workflows/driver.yml'
+  pull_request:
+    paths:
+      - 'drivers/windows/**'
+      - '.github/workflows/driver.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pcm-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and exercise PCM, ABI and lease logic with sanitizers
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -g -Idrivers/windows/src drivers/windows/tests/ring_tests.cpp -o /tmp/oscuma-driver-core
+          /tmp/oscuma-driver-core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source hashes and capture-only overlay
+        run: python drivers/windows/prepare.py
+  native-driver:
+    needs: pcm-core
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: microsoft/setup-msbuild@v2
+      - uses: NuGet/setup-nuget@v2
+      - name: Build native x64 WaveRT driver and unsigned catalog
+        shell: pwsh
+        run: ./drivers/windows/build.ps1 -Configuration Release
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OscumaAudioMicrophone-WDK-diagnostics
+          path: |
+            drivers/windows/artifacts/build.binlog
+            drivers/windows/.build/sysvad/OSCUMA_PREPARED.json
+          if-no-files-found: ignore
+      - name: Upload unsigned development package
+        uses: actions/upload-artifact@v4
+        with:
+          name: OscumaAudioMicrophone-driver-unsigned-x64
+          path: drivers/windows/artifacts/package/
+          if-no-files-found: error

@@ -45,8 +45,7 @@ internal sealed class ServerSession
     }
     public void SetFlags(int flags)
     {
-        if (flags == 3 && !audio.SupportsDuplex)
-            throw new InvalidOperationException("Para usar ambos en este modo, selecciona una salida de micrófono distinta del dispositivo capturado.");
+        audio.ValidateFlags(flags);
         lock (lifetime) { if (stopped == 0) state.SetLocal(flags); }
     }
     public void Stop()

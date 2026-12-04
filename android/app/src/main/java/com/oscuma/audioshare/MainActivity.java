@@ -36,7 +36,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         int p = (int) (20 * getResources().getDisplayMetrics().density); root.setPadding(p, p, p, p);
         ScrollView scroll = new ScrollView(this); scroll.addView(root);
         TextView title = label(root, "OscumaAudio Share"); title.setTextSize(25);
-        label(root, "Windows + Android · v0.1.0-alpha.2");
+        label(root, "Windows + Android · v0.1.0-alpha.3");
         label(root, "Dirección IP del PC");
         host = new EditText(this); host.setSingleLine(true); host.setHint("192.168.1.100");
         host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); root.addView(host);
@@ -61,7 +61,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         status = label(root, "Desconectado");
         label(root, "Puedes usar ambas direcciones a la vez. Cada una también debe estar habilitada en Windows.");
         label(root, "La sesión continúa con la pantalla bloqueada. Detén el audio desde aquí o desde la notificación.");
-        label(root, "Usa auriculares para evitar eco acústico. En Windows 10 el micrófono necesita una salida distinta; Windows 11 puede excluir el retorno de la captura.");
+        label(root, "Usa auriculares para evitar eco acústico. En Windows, la voz usa la entrada OscumaAudio Microphone; el audio del PC se captura directamente, sin salida virtual.");
         mic.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
         receive.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
         both.setOnClickListener(v -> requestFlags(3));

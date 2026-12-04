@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -17,30 +18,34 @@ internal static class Program
 
 internal sealed class MainWindow : Form
 {
-    private sealed record Endpoint(string Name, string Id)
-    { public override string ToString() => Name; }
-
+    private sealed record Endpoint(string Name, string Id) { public override string ToString() => Name; }
     private readonly ComboBox capture = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
-    private readonly ComboBox playback = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
-    private readonly CheckBox excludeSelf = new() { Text = "Capturar todas las aplicaciones, excluyendo el retorno del micrófono", AutoSize = true };
+    private readonly ComboBox monitorDevice = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
+    private readonly CheckBox excludeSelf = new() { Text = "Todas las aplicaciones, excluyendo el audio de OscumaAudio", AutoSize = true };
+    private readonly CheckBox monitor = new() { Text = "Escucharme en el PC (opcional)", AutoSize = true };
+    private readonly CheckBox mic = new() { Text = "Usar el teléfono como micrófono de Windows", AutoSize = true };
+    private readonly CheckBox send = new() { Text = "Escuchar el audio del PC en el teléfono", AutoSize = true };
     private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535, Value = Protocol.DefaultPort, Width = 120 };
-    private readonly CheckBox mic = new() { Text = "Recibir micrófono del teléfono", AutoSize = true };
-    private readonly CheckBox send = new() { Text = "Compartir audio del PC", AutoSize = true };
     private readonly Button both = new() { Text = "Activar ambos", AutoSize = true };
     private readonly Button pause = new() { Text = "Pausar todo", AutoSize = true };
+    private readonly Button refresh = new() { Text = "Comprobar micrófono", AutoSize = true };
+    private readonly Button install = new() { Text = "Instalar micrófono", AutoSize = true };
     private readonly Button start = new() { Text = "Iniciar servidor", AutoSize = true };
-    private readonly TextBox pairing = new() { ReadOnly = true, Width = 590 };
     private readonly Button copy = new() { Text = "Copiar código", AutoSize = true, Enabled = false };
+    private readonly TextBox pairing = new() { ReadOnly = true, Width = 590 };
+    private readonly Label microphoneStatus = new() { AutoSize = true, MaximumSize = new Size(590, 0) };
     private readonly Label route = new() { AutoSize = true, MaximumSize = new Size(590, 0) };
-    private readonly Label state = new() { Text = "Desconectado · activa una o ambas direcciones al conectar", AutoSize = true, MaximumSize = new Size(590, 0) };
+    private readonly Label state = new() { Text = "Desconectado", AutoSize = true, MaximumSize = new Size(590, 0) };
+    private MicrophoneProbeResult microphone = new(false, false, "Comprobando entrada de micrófono…", null);
     private ServerSession? session;
-    private bool stopping, updating, closing;
+    private AudioRoutingOptions? sessionRouting;
+    private bool updating, probing, installing, closing, stopping;
     private long sessionGeneration;
 
     public MainWindow()
     {
-        Text = "OscumaAudio Share · v0.1.0-alpha.2";
-        ClientSize = new Size(650, 670); MinimumSize = new Size(620, 540);
+        Text = "OscumaAudio Share · v0.1.0-alpha.3";
+        ClientSize = new Size(650, 780); MinimumSize = new Size(620, 540);
         BackColor = Color.FromArgb(25, 18, 37); ForeColor = Color.FromArgb(239, 233, 249);
         Font = new Font("Segoe UI", 10);
         var panel = new FlowLayoutPanel
@@ -48,36 +53,42 @@ internal sealed class MainWindow : Form
         void Label(string text) => panel.Controls.Add(new Label
         { Text = text, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(3, 9, 3, 4) });
         Label("OSCUMA AUDIO SHARE   ·   Windows + Android");
-        Label("MICRÓFONO + AUDIO AL MISMO TIEMPO");
-        panel.Controls.Add(mic); panel.Controls.Add(send);
+        Label("MICRÓFONO Y AUDIO INDEPENDIENTES");
+        panel.Controls.Add(send); panel.Controls.Add(mic);
         var modes = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         modes.Controls.AddRange([both, pause]); panel.Controls.Add(modes);
-        Label("Captura del audio del PC");
+        Label("Entrada de micrófono de OscumaAudio"); panel.Controls.Add(microphoneStatus);
+        var setup = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        setup.Controls.AddRange([refresh, install]); panel.Controls.Add(setup);
+        Label("Audio del PC → teléfono · captura directa, sin salida virtual");
         excludeSelf.Enabled = ProcessLoopbackCapture.IsSupported;
         excludeSelf.Checked = ProcessLoopbackCapture.IsSupported;
         panel.Controls.Add(excludeSelf); panel.Controls.Add(capture);
-        Label("Destino del micrófono del teléfono"); panel.Controls.Add(playback);
-        panel.Controls.Add(route);
+        panel.Controls.Add(monitor); panel.Controls.Add(monitorDevice); panel.Controls.Add(route);
         Label("Puerto TCP"); panel.Controls.Add(port);
         Label("IP del PC: " + LocalIps()); panel.Controls.Add(start);
         Label("Código de emparejamiento para Android"); panel.Controls.Add(pairing); panel.Controls.Add(copy);
         panel.Controls.Add(state);
-        Label("Para hablar en Discord u otra app, elige la entrada de un cable virtual como destino y su salida como micrófono en esa app. Para monitorizar tu voz, elige auriculares.");
+        Label("Cuando esté instalado el controlador, selecciona OscumaAudio Microphone como entrada en Discord, juegos u otras apps. La salida de audio de Windows sigue siendo la habitual.");
         Label("Usa auriculares en el teléfono para reducir el eco acústico.");
         Controls.Add(panel);
-        foreach (var button in new[] { both, pause, start, copy })
+        foreach (var button in new[] { both, pause, refresh, install, start, copy })
         { button.FlatStyle = FlatStyle.Flat; button.BackColor = Color.FromArgb(92, 48, 140); button.ForeColor = Color.White; }
         LoadDevices();
         mic.CheckedChanged += (_, _) => ApplyFlags(mic);
         send.CheckedChanged += (_, _) => ApplyFlags(send);
+        monitor.CheckedChanged += (_, _) => UpdateRouting();
         capture.SelectedIndexChanged += (_, _) => UpdateRouting();
-        playback.SelectedIndexChanged += (_, _) => UpdateRouting();
+        monitorDevice.SelectedIndexChanged += (_, _) => UpdateRouting();
         excludeSelf.CheckedChanged += (_, _) => UpdateRouting();
-        both.Click += (_, _) => SetBoth(3);
-        pause.Click += (_, _) => SetBoth(0);
+        both.Click += (_, _) => SetFlags(3);
+        pause.Click += (_, _) => SetFlags(0);
+        refresh.Click += async (_, _) => await ProbeMicrophone();
+        install.Click += async (_, _) => await InstallMicrophone();
         start.Click += async (_, _) => await ToggleSession();
         copy.Click += (_, _) => { try { if (pairing.Text.Length > 0) Clipboard.SetText(pairing.Text); } catch (Exception e) { state.Text = e.Message; } };
         FormClosing += (_, _) => { closing = true; session?.Stop(); };
+        Shown += async (_, _) => await ProbeMicrophone();
         UpdateRouting();
     }
     private void LoadDevices()
@@ -90,50 +101,83 @@ internal sealed class MainWindow : Form
                 using (device)
                 {
                     var endpoint = new Endpoint(device.FriendlyName, device.ID);
-                    capture.Items.Add(endpoint); playback.Items.Add(endpoint);
+                    capture.Items.Add(endpoint); monitorDevice.Items.Add(endpoint);
                 }
             }
-            if (capture.Items.Count > 0)
-            {
-                capture.SelectedIndex = playback.SelectedIndex = 0;
-                using var def = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                for (int i = 0; i < capture.Items.Count; i++)
-                    if (capture.Items[i] is Endpoint endpoint && endpoint.Id == def.ID)
-                    { capture.SelectedIndex = playback.SelectedIndex = i; break; }
-            }
+            if (capture.Items.Count == 0) return;
+            capture.SelectedIndex = monitorDevice.SelectedIndex = 0;
+            using var def = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            for (int i = 0; i < capture.Items.Count; i++)
+                if (capture.Items[i] is Endpoint endpoint && endpoint.Id == def.ID)
+                { capture.SelectedIndex = monitorDevice.SelectedIndex = i; break; }
         }
-        catch (Exception e) { state.Text = "No se pudieron enumerar los dispositivos: " + e.Message; }
+        catch (Exception e) { state.Text = "No se pudieron enumerar las salidas de audio: " + e.Message; }
     }
-    private bool CanDuplex => excludeSelf.Checked ||
-        (capture.SelectedItem is Endpoint a && playback.SelectedItem is Endpoint b && a.Id != b.Id);
+    private AudioRoutingOptions Routing => sessionRouting ?? new AudioRoutingOptions(
+        (capture.SelectedItem as Endpoint)?.Id, excludeSelf.Checked,
+        microphone.Compatible ? microphone.DevicePath : null,
+        monitor.Checked, (monitorDevice.SelectedItem as Endpoint)?.Id);
     private int Flags => (mic.Checked ? 1 : 0) | (send.Checked ? 2 : 0);
     private void UpdateRouting()
     {
+        var routing = Routing;
         capture.Enabled = session == null && !excludeSelf.Checked;
-        both.Enabled = CanDuplex;
-        route.Text = excludeSelf.Checked
-            ? "Modo simultáneo: captura todas las salidas del PC y excluye el sonido que reproduce esta aplicación."
-            : CanDuplex ? "Modo simultáneo disponible: captura y micrófono usan destinos distintos."
-            : "Para activar ambos: selecciona un destino distinto para el micrófono (por ejemplo un cable virtual). En Windows 11 también puedes activar la exclusión del retorno.";
-        start.Enabled = session != null || Flags != 3 || CanDuplex;
+        monitor.Enabled = session == null;
+        monitorDevice.Visible = monitor.Checked;
+        monitorDevice.Enabled = session == null && monitor.Checked;
+        excludeSelf.Enabled = session == null && ProcessLoopbackCapture.IsSupported;
+        refresh.Enabled = session == null && !probing && !installing;
+        install.Enabled = session == null && !probing && !installing && HasDriverPackage;
+        start.Enabled = !installing && !stopping;
+        mic.Enabled = routing.HasMicrophoneDestination;
+        send.Enabled = routing.CanShareDesktop;
+        both.Enabled = routing.HasMicrophoneDestination && routing.CanShareDesktop && routing.SupportsDuplex;
+        mic.Text = routing.HasSystemMicrophone ? "Usar el teléfono como micrófono de Windows"
+            : "Recibir voz del teléfono (solo escucharme)";
+        microphoneStatus.Text = microphone.Detail + (!microphone.Compatible && !HasDriverPackage
+            ? "\nEl paquete de controlador firmado todavía no está incluido en esta alpha. La escucha del PC funciona sin él." : "");
+        route.Text = !monitor.Checked
+            ? "Tu voz no se reproduce por los altavoces del PC. El audio del PC se captura directamente."
+            : !routing.HasSystemMicrophone
+            ? "Solo monitorización de voz: podrás escucharte, pero no aparecerá como micrófono en otras aplicaciones."
+            : "Monitor de voz opcional activado; el micrófono para otras apps usa la entrada propia de OscumaAudio.";
+        if (monitor.Checked && !routing.SupportsDuplex)
+            route.Text += "\nPara ambas direcciones, apaga el monitor, elige otros auriculares o activa la exclusión de OscumaAudio.";
+        // Al cambiar opciones en reposo, nunca conservar una autorización incompatible.
+        if (session == null && !updating)
+        {
+            updating = true;
+            try { routing.ValidateFlags(Flags); }
+            catch { mic.Checked = send.Checked = false; }
+            finally { updating = false; }
+        }
+    }
+    private async Task ProbeMicrophone()
+    {
+        if (session != null || probing) return;
+        probing = true; UpdateRouting();
+        MicrophoneProbeResult result;
+        try { result = await Task.Run(IntegratedMicrophone.Probe); }
+        catch (Exception e) { result = new(false, false, "No se pudo comprobar el micrófono: " + e.Message, null); }
+        if (closing || IsDisposed) return;
+        microphone = result; probing = false; UpdateRouting();
+    }
+    private bool TryValidate(int flags)
+    {
+        try { Routing.ValidateFlags(flags); return true; }
+        catch (Exception e) { state.Text = e.Message; return false; }
     }
     private void ApplyFlags(CheckBox changed)
     {
         if (updating) return;
-        if (Flags == 3 && !CanDuplex)
-        {
-            updating = true; changed.Checked = false; updating = false;
-            state.Text = "No se activó esa dirección: elige otro destino para evitar que el micrófono se reenvíe al teléfono.";
-        }
+        if (!TryValidate(Flags)) { updating = true; changed.Checked = false; updating = false; }
         session?.SetFlags(Flags);
-        UpdateRouting();
     }
-    private void SetBoth(int flags)
+    private void SetFlags(int flags)
     {
-        if (flags == 3 && !CanDuplex) return;
+        if (!TryValidate(flags)) return;
         updating = true; mic.Checked = (flags & 1) != 0; send.Checked = (flags & 2) != 0; updating = false;
         session?.SetFlags(flags);
-        UpdateRouting();
     }
     private void Report(long generation, string message)
     {
@@ -143,34 +187,47 @@ internal sealed class MainWindow : Form
     }
     private async Task ToggleSession()
     {
-        if (session != null)
-        { stopping = true; start.Enabled = false; session.Stop(); return; }
-        if (capture.SelectedItem is not Endpoint a || playback.SelectedItem is not Endpoint b)
-        { state.Text = "Selecciona dispositivos de audio."; return; }
-        if (Flags == 3 && !CanDuplex) { UpdateRouting(); return; }
+        if (session != null) { stopping = true; start.Enabled = false; session.Stop(); return; }
+        if (!TryValidate(Flags)) return;
+        var routing = Routing;
         ServerSession current;
         long generation = ++sessionGeneration;
-        try
-        {
-            var backend = new WindowsAudioBackend(a.Id, b.Id, excludeSelf.Checked);
-            current = new ServerSession((int)port.Value, backend, message => Report(generation, message));
-        }
+        try { current = new ServerSession((int)port.Value, new WindowsAudioBackend(routing), message => Report(generation, message)); }
         catch (Exception e) { state.Text = e.Message; return; }
-        stopping = false; session = current; current.SetFlags(Flags);
-        pairing.Text = current.PairCode; copy.Enabled = true;
-        capture.Enabled = playback.Enabled = port.Enabled = excludeSelf.Enabled = false;
-        start.Text = "Detener y desconectar";
+        stopping = false; sessionRouting = routing; session = current; current.SetFlags(Flags);
+        pairing.Text = current.PairCode; copy.Enabled = true; port.Enabled = false;
+        start.Text = "Detener y desconectar"; UpdateRouting();
         string finalMessage;
         try { await Task.Run(current.RunAsync); finalMessage = "Desconectado"; }
         catch (Exception e) { finalMessage = stopping ? "Desconectado" : "Sesión finalizada: " + e.Message; }
-        session = null; sessionGeneration++;
+        session = null; sessionRouting = null; stopping = false; sessionGeneration++;
         if (closing || IsDisposed) return;
         pairing.Clear(); copy.Enabled = false;
-        SetBoth(0);
-        playback.Enabled = port.Enabled = start.Enabled = true;
-        excludeSelf.Enabled = ProcessLoopbackCapture.IsSupported;
-        start.Text = "Iniciar servidor"; state.Text = finalMessage;
-        UpdateRouting();
+        SetFlags(0); port.Enabled = start.Enabled = true;
+        start.Text = "Iniciar servidor"; state.Text = finalMessage; UpdateRouting();
+    }
+    private static string DriverPackage => Path.Combine(AppContext.BaseDirectory, "microphone-driver");
+    private static string InstallerScript => Path.Combine(AppContext.BaseDirectory, "scripts", "install-microphone.ps1");
+    private static bool HasDriverPackage => File.Exists(InstallerScript) && File.Exists(Path.Combine(DriverPackage, "manifest.json"));
+    private async Task InstallMicrophone()
+    {
+        if (session != null || installing || !HasDriverPackage) return;
+        installing = true; UpdateRouting();
+        try
+        {
+            string shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "WindowsPowerShell", "v1.0", "powershell.exe");
+            var info = new ProcessStartInfo(shell) { UseShellExecute = true, Verb = "runas" };
+            info.Arguments = "-NoProfile -File \"" + InstallerScript + "\" -PackageDirectory \"" + DriverPackage + "\"";
+            using var process = Process.Start(info);
+            if (process == null) throw new InvalidOperationException("No se pudo iniciar el instalador del micrófono.");
+            install.Enabled = false; await process.WaitForExitAsync();
+            if (closing || IsDisposed) return;
+            if (process.ExitCode != 0) state.Text = "El controlador no se instaló. Revisa el resultado del instalador.";
+            await ProbeMicrophone();
+        }
+        catch (Exception e) { if (!closing) state.Text = "Instalación no completada: " + e.Message; }
+        finally { installing = false; if (!closing) UpdateRouting(); }
     }
     private static string LocalIps()
     {

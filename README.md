@@ -1,62 +1,84 @@
 # OscumaAudio Share
 
-**v0.1.0-alpha.2 · Windows + Android · micrófono y audio simultáneos**
+**v0.1.0-alpha.3 · Windows + Android · audio en ambas direcciones**
 
-Envía el micrófono del teléfono al PC y escucha el audio del PC en el teléfono. Puedes usar ambas direcciones a la vez, una sola o mantener la conexión con todo pausado. Cada dirección tiene su interruptor en los dos dispositivos; conectar no activa la captura.
+Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, el proyecto incorpora una entrada propia: **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 
-## Qué incluye esta versión
+**Estado de esta alpha:** las aplicaciones Windows y Android se compilan y el transporte bidireccional tiene pruebas automáticas. El código del micrófono propio, su puente y el instalador están incluidos, pero **todavía no se distribuye un paquete de controlador firmado y validado en hardware**. Sin él, puedes escuchar el PC y probar la monitorización de voz; el teléfono aún no aparecerá como micrófono del sistema. La interfaz muestra esta diferencia y no ofrece instalar un paquete ausente.
 
-- Aplicación Windows en C#/.NET 8 y aplicación Android nativa, desde Android 8.0 (API 26).
-- Botón **Activar ambos**, controles independientes y estado por dirección.
-- Captura, reproducción, recepción de red y envío de red independientes: una escritura lenta no retiene el dispositivo de audio ni el control de la otra dirección.
-- TLS con certificado fijado por huella SHA-256 y código aleatorio por sesión; no requiere cuentas ni servidores externos.
-- PCM de 48 kHz y 16 bits: mono hacia Windows, estéreo hacia Android.
-- En Windows 11, captura de todas las aplicaciones **excluyendo el audio que reproduce OscumaAudio Share**. Permite monitorizar el micrófono y compartir audio en el mismo dispositivo sin el retorno digital directo.
-- En Windows 10, captura de un dispositivo de reproducción seleccionado. Para ambas direcciones se necesitan destinos distintos (por ejemplo, altavoces para capturar y entrada de un cable virtual para el micrófono).
+## Las dos rutas
+
+| Dirección | Implementación | Dispositivos virtuales |
+|---|---|---|
+| PC → teléfono | WASAPI loopback sobre la salida habitual; reproducción con AudioTrack en Android | No necesita salida virtual ni instalar el controlador del micrófono |
+| Teléfono → aplicaciones Windows | AudioRecord → TLS → puente KS → OscumaAudio Microphone | Una entrada virtual propia; requiere su controlador firmado |
+| Escuchar tu voz en el PC | Monitor opcional a auriculares/altavoces | No crea una entrada de micrófono; está apagado por defecto |
+
+La voz no tiene que pasar por una salida de reproducción para llegar a la entrada propia. Por eso, con el controlador instalado y el monitor apagado, el modo simultáneo no exige dos dispositivos de salida, tampoco en Windows 10.
+
+## Qué incluye
+
+- Aplicación Windows en C#/.NET 8 y APK Android nativo, desde Android 8.0 (API 26).
+- Controles independientes de micrófono y audio PC, **Activar ambos** y **Pausar todo**.
+- Captura, entrega de audio, recepción de red y envío de red en trabajadores independientes.
+- TLS con certificado fijado por huella SHA-256 y código aleatorio por sesión; sin cuentas ni servidores externos.
+- PCM de 48 kHz y 16 bits: mono hacia Windows y estéreo hacia Android.
+- Captura de todas las aplicaciones, excluyendo el audio de OscumaAudio, en Windows compatible; captura de un dispositivo seleccionado como alternativa.
 - Servicio Android en primer plano, notificación para desconectar, continuidad al bloquear la pantalla y reducción de eco opcional si el dispositivo la ofrece.
 - Colas acotadas, invalidación de audio pendiente al desactivar una dirección y cierre por pérdida de conexión.
+- Puente de micrófono que comprueba identificador, versión y formato del controlador; no reconoce dispositivos ajenos solo por su nombre.
 
-**Es una versión de desarrollo.** Las pruebas automáticas verifican el protocolo y las sesiones reales de C# y Java usando audio sintético. No sustituyen una prueba audible en hardware Windows/Android. La latencia real, los controladores, la reducción de eco y el comportamiento de ahorro de batería todavía requieren validación en dispositivos.
+## Empezar con el audio del PC
 
-## Usar micrófono y audio al mismo tiempo
+1. En Windows, deja **Escucharme en el PC** apagado. Elige la salida que deseas capturar, o deja la captura de todas las aplicaciones si está disponible.
+2. Pulsa **Iniciar servidor** y copia el código de emparejamiento.
+3. En Android introduce la IP del PC, puerto (49821 por defecto) y código. Conecta ambos dispositivos a la misma red local.
+4. Conecta Android y activa solo **audio del PC** en ambos extremos. No hace falta instalar el micrófono propio ni conceder permiso de micrófono para esta dirección.
 
-1. En Windows, elige el **destino del micrófono del teléfono**. Para usarlo en Discord, un juego u otra app, selecciona la entrada de reproducción de un cable virtual instalado por ti; después selecciona su salida de grabación como micrófono en esa app. Para escucharte, selecciona auriculares.
-2. En Windows 11 deja activado **Capturar todas las aplicaciones, excluyendo el retorno del micrófono**. Este modo incluye todas las salidas del PC, por lo que el selector de dispositivo de captura queda deshabilitado. En Windows 10 elige un dispositivo de captura distinto al destino del micrófono.
-3. Pulsa **Iniciar servidor** y copia el código de emparejamiento.
-4. En Android introduce la IP del PC, puerto (49821 por defecto) y código. Conecta ambos a la misma red; no se necesita Internet.
-5. Pulsa **Activar ambos** en Windows y **Activar micrófono + audio del PC** en Android. Autoriza el micrófono y las notificaciones cuando corresponda.
-6. Puedes apagar el micrófono y seguir escuchando el PC; puedes apagar la recepción del PC y seguir usando el micrófono. **Pausar todo** en Windows conserva la conexión.
-7. Para cerrar la sesión, pulsa **Desconectar** en Android, su notificación, o **Detener y desconectar** en Windows. Quitar la tarea Android de aplicaciones recientes también detiene la sesión.
+### Micrófono y audio al mismo tiempo
+
+Cuando esté disponible e instalado el paquete firmado de OscumaAudio Microphone:
+
+1. Pulsa **Comprobar micrófono** en Windows y confirma que aparece como compatible.
+2. En Discord, el juego u otra aplicación, elige **OscumaAudio Microphone** como entrada. Mantén la salida de Windows en tus altavoces o auriculares habituales.
+3. Conecta Android como se indica arriba y pulsa **Activar ambos** en Windows y **Activar micrófono + audio del PC** en Android. Autoriza el micrófono cuando Android lo solicite.
+4. Apaga cualquier dirección para dejar funcionando la otra. **Pausar todo** conserva la conexión.
+
+Para probar la llegada de voz mientras el controlador no está disponible, activa **Escucharme en el PC** y elige auriculares. La aplicación lo identifica como monitorización; no equivale a un micrófono seleccionable por otras apps.
 
 | Micrófono | Audio PC | Resultado |
 |---|---|---|
-| Apagado | Apagado | Conectado, sin captura ni reproducción |
-| Activado | Apagado | Teléfono → PC |
+| Apagado | Apagado | Conectado, sin captura ni entrega de audio |
+| Activado | Apagado | Teléfono → entrada de Windows, o monitor si ese es el destino configurado |
 | Apagado | Activado | PC → teléfono; no necesita permiso de micrófono |
 | Activado | Activado | Ambas direcciones simultáneas |
 
 Cada dirección se activa únicamente cuando la habilitan ambos extremos. Un interruptor habilitado puede aparecer como «esperando permiso en Windows» si el PC aún no autorizó esa dirección.
 
-### Retorno digital y eco acústico
+Para cerrar la sesión, pulsa **Desconectar** en Android, su notificación, o **Detener y desconectar** en Windows. Quitar la tarea Android de aplicaciones recientes también detiene la sesión.
 
-La exclusión de proceso evita recapturar el audio reproducido por esta aplicación; no elimina el eco que un altavoz produce físicamente en el micrófono ni el retorno creado por otras aplicaciones que monitorizan el micrófono. Usa auriculares en el teléfono. La reducción de eco de Android se intenta mediante su efecto nativo; depende del fabricante y de la ruta de sonido, y no se promete que elimine todo el eco.
+### Monitorización y eco
 
-La API de exclusión requiere Windows build 20348 o posterior (disponible en Windows 11; Windows 10 de escritorio 19045 usa el modo de dispositivos distintos). Si una activación de audio falla, se muestra el error y se cierra la sesión: no se cambia silenciosamente a una captura que pueda causar retorno.
+El micrófono propio no reproduce tu voz en los altavoces del PC. **Escucharme en el PC** es una opción separada y empieza apagada. Si activas el monitor y capturas el mismo dispositivo, se requiere la exclusión de OscumaAudio para evitar recapturarlo. La interfaz bloquea esa combinación cuando no es compatible.
 
-## Wi-Fi y USB
+La exclusión de proceso requiere Windows build 20348 o posterior (habitual en Windows 11); captura todas las salidas y excluye OscumaAudio y sus procesos hijos. Windows 10 de escritorio 19045 utiliza la captura del dispositivo seleccionado. Ninguno de los dos modos crea una salida virtual.
 
-La versión actual usa una conexión IP manual sobre TCP. Funciona sobre una red local que permita comunicar ambos dispositivos. Para USB existen dos rutas de prueba:
+Usa auriculares en el teléfono para reducir el eco acústico. La exclusión de proceso no elimina el sonido que un altavoz devuelve físicamente al micrófono ni el retorno generado por otras aplicaciones que monitorizan la voz. La reducción de eco de Android depende del fabricante y de la ruta de audio.
 
-- **Tethering USB:** activar compartir Internet por USB en Android y usar la IP de la interfaz correspondiente de Windows. Solo se requiere el enlace local entre ellos; compatibilidad y configuración dependen del dispositivo.
+## Conexión Wi-Fi y USB
+
+La versión actual usa IP manual sobre TCP. El enlace puede ser una red local que permita comunicar ambos dispositivos. Para USB existen dos rutas de prueba:
+
+- **Tethering USB:** activar compartir Internet por USB en Android y usar la IP de esa interfaz de Windows. La transmisión usa el enlace local; compatibilidad y configuración dependen del teléfono.
 - **ADB reverse para desarrollo:** con depuración USB autorizada, ejecutar `adb reverse tcp:49821 tcp:49821` y conectar Android a `127.0.0.1`, puerto `49821`.
 
-No incluye aún Wi-Fi Direct nativo, descubrimiento automático ni un protocolo USB nativo. No abras este puerto a Internet. Si Windows pregunta por el cortafuegos, permite la aplicación solo en tu red privada.
+No incluye aún Wi-Fi Direct nativo, descubrimiento automático ni protocolo USB nativo. El servidor está pensado para red local; si Windows pregunta por el cortafuegos, permite la aplicación en tu red privada.
 
 ## Compilar
 
-### Windows
+### Aplicación Windows
 
-.NET 8 SDK, Windows 10/11:
+.NET 8 SDK:
 
 ```powershell
 dotnet build windows/OscumaAudioShare.csproj -c Release
@@ -64,24 +86,26 @@ dotnet run --project windows/OscumaAudioShare.csproj
 dotnet publish windows/OscumaAudioShare.csproj -c Release -r win-x64 --self-contained true -o artifacts/windows
 ```
 
-La carpeta publicada incluye `OscumaAudioShare.exe` y sus dependencias. Conserva la carpeta completa. No necesita un .NET instalado por separado. La compilación se puede realizar desde Linux; ejecutar WASAPI y la interfaz requiere Windows.
+La carpeta publicada incluye `OscumaAudioShare.exe`, sus dependencias y los scripts de instalación. Conserva la carpeta completa. No necesita un .NET instalado por separado. Compilar desde Linux es posible; ejecutar WASAPI, la interfaz y el puente KS requiere Windows.
+
+La compilación de la aplicación no instala ni genera por sí sola el controlador. Consulta [el micrófono propio](docs/microphone.md), [su proyecto WDK](drivers/windows/README.md) y [los requisitos del instalador](scripts/windows/README.md). Los artefactos de controlador sin firma se mantienen separados de las descargas de la aplicación.
 
 ### Android
 
 JDK 17, Gradle 8.9 y Android SDK 35:
 
 ```sh
-gradle -p android :app:assembleDebug --no-daemon
+gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
 ```
 
-APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`. No es un APK de producción firmado para distribuir en tiendas. `targetSdk` es 34; `compileSdk` es 35.
+APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`. Usa firma de depuración; no es una distribución para tiendas. `targetSdk` es 34 y `compileSdk` es 35.
 
 ### Pruebas y CI
 
-Consulta [las pruebas y sus límites](docs/testing.md). GitHub Actions construye Windows x64 y el APK de desarrollo, y ejecuta las pruebas de sesión con los mismos archivos de producción que usan las apps.
+Consulta [las pruebas y sus límites](docs/testing.md). GitHub Actions construye Windows x64 y el APK de desarrollo y ejecuta las sesiones reales C#/Java con audio sintético. Un workflow separado prepara y compila el controlador WDK sin instalarlo ni firmarlo para distribución.
 
-## Recorrido por el código
+## Recorrido por el código y pendientes
 
-Lee [la arquitectura](docs/architecture.md) para seguir el camino del sonido, [el protocolo](docs/protocol.md) para entender los mensajes y [el registro de cambios](CHANGELOG.md) para ver qué cambió.
+Lee [la arquitectura](docs/architecture.md), [el protocolo de red](docs/protocol.md) y [el registro de cambios](CHANGELOG.md).
 
-Pendiente: pruebas en hardware, micrófono virtual propio, Wi-Fi Direct/USB nativos, Opus/transporte de menor latencia, sincronización de relojes, ajustes DSP, instaladores y Linux.
+Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles en hardware; Wi-Fi Direct/USB nativos; Opus, sincronización de relojes y ajustes DSP; perfiles/configuración extensa; instalador final y Linux. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.

@@ -3,13 +3,43 @@ using NAudio.Wave;
 
 namespace OscumaAudioShare;
 
-internal sealed class WindowsAudioBackend(string captureId, string playbackId, bool excludeOwnAudio) : IAudioBackend
+internal sealed class WindowsAudioBackend(AudioRoutingOptions routing) : IAudioBackend
 {
-    public bool SupportsDuplex => excludeOwnAudio || captureId != playbackId;
-    public IAudioCapture CreateCapture(Action<byte[]> onData, Action<Exception> onError) => excludeOwnAudio
-        ? new ProcessLoopbackCapture(onData, onError)
-        : new DeviceCapture(captureId, onData, onError);
-    public IAudioPlayback CreatePlayback(Action<Exception> onError) => new DevicePlayback(playbackId, onError);
+    public bool SupportsDuplex => routing.SupportsDuplex;
+    public void ValidateFlags(int flags) => routing.ValidateFlags(flags);
+    public IAudioCapture CreateCapture(Action<byte[]> onData, Action<Exception> onError)
+    {
+        routing.ValidateFlags(Protocol.DesktopFlag);
+        return routing.ExcludeOwnAudio ? new ProcessLoopbackCapture(onData, onError)
+            : new DeviceCapture(routing.CaptureId!, onData, onError);
+    }
+    public IAudioPlayback CreatePlayback(Action<Exception> onError)
+    {
+        routing.ValidateFlags(Protocol.MicFlag);
+        var sinks = new List<IAudioPlayback>();
+        try
+        {
+            if (routing.HasSystemMicrophone) sinks.Add(IntegratedMicrophone.OpenSink(routing.MicrophoneDevicePath!));
+            if (routing.MonitorEnabled) sinks.Add(new DevicePlayback(routing.MonitorDeviceId!, onError));
+            return new MicrophoneDestinations(sinks);
+        }
+        catch
+        {
+            foreach (var sink in sinks) try { sink.Dispose(); } catch { /* Preserve the opening failure. */ }
+            throw;
+        }
+    }
+    private sealed class MicrophoneDestinations(List<IAudioPlayback> sinks) : IAudioPlayback
+    {
+        public void Write(byte[] pcm) { foreach (var sink in sinks) sink.Write(pcm); }
+        public void Dispose()
+        {
+            Exception? failure = null;
+            foreach (var sink in sinks)
+                try { sink.Dispose(); } catch (Exception e) { failure ??= e; }
+            if (failure != null) throw failure;
+        }
+    }
 
     private sealed class DeviceCapture : IAudioCapture
     {

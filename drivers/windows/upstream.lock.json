@@ -1,0 +1,537 @@
+{
+  "repository": "https://github.com/microsoft/Windows-driver-samples",
+  "commit": "bc620750290b6bd463a8168ade5e54255ab9cac7",
+  "license": "MS-PL",
+  "files": [
+    {
+      "path": "LICENSE",
+      "bytes": 2665,
+      "sha256": "07639618c7b94ab9953cc61715f6325877e1854dca611ed9b1bd54497cf5e93a"
+    },
+    {
+      "path": "audio/sysvad/A2dpHpDevice.cpp",
+      "bytes": 112481,
+      "sha256": "ef870b4672bbdb279386f73ab5b52149b6f5dd1db5d41dcdb39283aac4abea22"
+    },
+    {
+      "path": "audio/sysvad/A2dpHpDevice.h",
+      "bytes": 19850,
+      "sha256": "a0148dd348cd05296eebb76fe5487e3831f3aeef8af942e0535682b1ea52b89f"
+    },
+    {
+      "path": "audio/sysvad/BthhfpDevice.cpp",
+      "bytes": 90504,
+      "sha256": "7211c692b757227e50c8cf89bc74b74e3ccfc28d2356978e67bc922e3480b28d"
+    },
+    {
+      "path": "audio/sysvad/BthhfpDevice.h",
+      "bytes": 13467,
+      "sha256": "2a6973aa11e4a7731e7b315c4470feacce77e11d5628b8b552a822bc7ac24cb3"
+    },
+    {
+      "path": "audio/sysvad/ContosoKeywordDetector.h",
+      "bytes": 1610,
+      "sha256": "4958db43d08bc35518017dd30df09619f7c6868ee2bdcc883715afac0b7aa410"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/A2dpHpDeviceFormats.h",
+      "bytes": 6102,
+      "sha256": "b7fdd8a95d8a57a74cbd65072d810ba44bb17b8c1b808a87101abf558b46d5b7"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/AudioModule0.h",
+      "bytes": 7565,
+      "sha256": "677e02ee02489e19bfb8ed54d41a77295dfa7c0ac25ecb4b512feafd58a0aaf9"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/AudioModule1.h",
+      "bytes": 8090,
+      "sha256": "731050456b28a07bb159a1a739839d4b30d0564b832f05835d14c5969c2218d5"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/AudioModule2.h",
+      "bytes": 7570,
+      "sha256": "eccc4f030c2cfc1deb9dd56a94ca19d4c878890e36428530db3c0636974362b4"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/AudioModuleHelper.cpp",
+      "bytes": 18736,
+      "sha256": "d066a0f99f1936fc75e48ad765f53017ce507a05f5535595365190cb23dcecdf"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/AudioModuleHelper.h",
+      "bytes": 2700,
+      "sha256": "e4f22be32c54eb6a7cdd7ce9b3930cdcaef9ea89b269482d98a6f1c687bf2951"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/MiniportAudioEngineNode.cpp",
+      "bytes": 40130,
+      "sha256": "95a45c623f606c33e1380224eae5569c66cf80eaf26a1c1ada13354d44024a06"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/MiniportStreamAudioEngineNode.cpp",
+      "bytes": 34190,
+      "sha256": "b3d87297326f2a195c844df83d7690b4ad853439389d41b62dba443d8c2a6bce"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/NewDelete.cpp",
+      "bytes": 3656,
+      "sha256": "d5838170c9151d293a7ebe87bf41edb5c5a4747e61bfcc7327f0526bfc2aa86e"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/NewDelete.h",
+      "bytes": 2836,
+      "sha256": "f42b295c5a3499eaed8c910e1331f68c91adcfd60c95736c42ae1c1f62b034bc"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/UsbHsDeviceFormats.h",
+      "bytes": 7438,
+      "sha256": "8e9b9757b1d576042a7eccd4faea1792643f4edcd82e4409794fd5e386795238"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphpminipairs.h",
+      "bytes": 5114,
+      "sha256": "cf454452e1223835933f8d77bc8aaafc624991d9cbcc5c3ba87f184e5b5ff871"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphpminwavert.cpp",
+      "bytes": 4714,
+      "sha256": "b819a38e6cfbdf436350813cb93d5d9b030d1a714f93d90cdd69ee1126c60084"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphpspeakertopo.cpp",
+      "bytes": 3119,
+      "sha256": "76d7aeeba0e9f45c032143114c18257b965191861007d6d8681f7301f677225d"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphpspeakertopo.h",
+      "bytes": 559,
+      "sha256": "40060b2d8e46040863a71ca4741b34db9a7bbb862f9672e6393019dbc5d14426"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphpspeakertoptable.h",
+      "bytes": 6665,
+      "sha256": "288e7f1450c10146063d01a2e1c8595bfee90c6606a467e7d53df4a9c0e7a2d0"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphpspeakerwavtable.h",
+      "bytes": 23854,
+      "sha256": "7722a5653e2756d815cfbfbdb9f5c9115505db8c2b3b355e6c854e0256f7ae6b"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphptopo.cpp",
+      "bytes": 17883,
+      "sha256": "8a459d83c17869495d00ada2eb0b59a1d19a183b943191f4bf3d357fd3138be0"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/a2dphptopo.h",
+      "bytes": 1733,
+      "sha256": "7b4096dd66bb2e24a40f2e4b1a3edd20273d61101fc6a30fbb9d548f64207988"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpmictopo.cpp",
+      "bytes": 6875,
+      "sha256": "e8b39b8cfc6076c987da984a1044d1d46e8566c390486adb639246ef936ffef5"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpmictopo.h",
+      "bytes": 735,
+      "sha256": "a949236b09a99a52d8e0d26ebf529a68055c778c9e7f353b9cf241b22ae68076"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpmictoptable.h",
+      "bytes": 9684,
+      "sha256": "29c5e713e23cc58f30ce50900cdc0c6c503ef7690c1e6a6ac2d3bbb677d325a2"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpmicwavtable.h",
+      "bytes": 8259,
+      "sha256": "0f611f37b9ae6511c9257ecb7ab60ce6d4d2273216111d0d433b98897cb8cff7"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpmicwbwavtable.h",
+      "bytes": 7973,
+      "sha256": "126e049cffd4a71580e39fc14b16cfa1ec119aa5519bbc7c745d287b7a8f21cb"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpminipairs.h",
+      "bytes": 9578,
+      "sha256": "c6c8726c8abec88496f3563dbcb21fdaae3f4fb538332eab2496c164b0167bec"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpminwavert.cpp",
+      "bytes": 5522,
+      "sha256": "5d9dbf8cc6b17806c0241f691108e07e8e8513eb22961840e9e0f7636584f2a8"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpspeakertopo.cpp",
+      "bytes": 6987,
+      "sha256": "56b9e0456844a2442a33ca49441e824713dabd69055a0392f9ba7f5a40f7e998"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpspeakertopo.h",
+      "bytes": 789,
+      "sha256": "4805794213c88938a718687d4d829399e83cc3d48905a0fb5809e9d33a006779"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpspeakertoptable.h",
+      "bytes": 9888,
+      "sha256": "ec7854c7eaeaf9c4160f3a899379b50b79b18b4ec76b235b60fc46590310424a"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpspeakerwavtable.h",
+      "bytes": 8131,
+      "sha256": "8d1c2c8d08721d211cce039f94a072bd55d00e13773d85441340bc7114c48e9b"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfpspeakerwbwavtable.h",
+      "bytes": 7886,
+      "sha256": "d52fc13fa8449999fd5c88296fccd705e7f4a0aa5c79e17237df1d73f074176d"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfptopo.cpp",
+      "bytes": 17024,
+      "sha256": "df75092bea8b682fdf4366b50229c8e179f58e48b0034bd8ee4d1432df20fa16"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/bthhfptopo.h",
+      "bytes": 1425,
+      "sha256": "98a5daf23cb274b47e02466df1c7cc1f7b0d31f0282f7c5d1eaaad09a3e0079e"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/micarray1toptable.h",
+      "bytes": 8090,
+      "sha256": "d520f30c422bbf3660dd0027c19f415184db2bd7dd4100ca02a0008294044c19"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/micarraytopo.cpp",
+      "bytes": 30176,
+      "sha256": "c3ee5fb38c7d082ace3438d057373f719eef07195a37130c7fc33750194fac1d"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/micarraytopo.h",
+      "bytes": 2948,
+      "sha256": "d4245e3de76ed33d88bc0e5173d6a68ddfa04ed371ae7cc4da7bcf0821ef22f6"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/micarraywavtable.h",
+      "bytes": 28484,
+      "sha256": "2b00b4cca130fe7401dcf6431d1d21ae0723a3f0980b7347eab002e361e0a953"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/mintopo.cpp",
+      "bytes": 32077,
+      "sha256": "d3dda21d307759c04a79f48abf2abcb17ad61d0cde611c3a9cc3a42d3e1dbd1f"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/mintopo.h",
+      "bytes": 7512,
+      "sha256": "88201fcf31f78e19dcea36d8d0d7831672cff74c8973d55c1531921b29dc5656"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/minwavert.cpp",
+      "bytes": 117794,
+      "sha256": "798de823e2de5609f63ee5b668366649583612887eeb1c8ad75064061ce5e7c2"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/minwavert.h",
+      "bytes": 22455,
+      "sha256": "5d5c08f6d0e1bacdb799787b553153a30b5fac48ecd38955ff895ddcd414fe9d"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/minwavertstream.cpp",
+      "bytes": 62515,
+      "sha256": "5c565c2f02dfa2a2fafa31b9acce0c0143724964656cd3ab95f3b57698043dd8"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/minwavertstream.h",
+      "bytes": 9480,
+      "sha256": "e3558aab3705fa11c03c2388e20e9bfeeca24ba3d5285d5fae8f3e70ffddfddd"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/simple.h",
+      "bytes": 3319,
+      "sha256": "edb0aafc13640c218ca06a28be2c56fa2c16cd15ff7e94d1acf36bf71a566603"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakerhptopo.cpp",
+      "bytes": 8513,
+      "sha256": "f82a2326fa6a96c664de8a28d3322447b6269b77a0f63ca0ff2e4b1b040ffb69"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakerhptopo.h",
+      "bytes": 384,
+      "sha256": "1d88d2a5425c7b50102a471eee7ec608abe0103901afd7b062c9d8e892012a7e"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakerhptoptable.h",
+      "bytes": 6081,
+      "sha256": "d8c32fb442551e35586e148ac6a7b1d9ce0fca9881a944efbe0025764588f2e4"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakerhpwavtable.h",
+      "bytes": 27153,
+      "sha256": "d13cf9c088fb1b25e44bea0656100d2ee5597c8dd31c3344060c2912749bcac3"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakertopo.cpp",
+      "bytes": 3040,
+      "sha256": "2958d617fd98a1145051b1c0916d3f4aa8554f0ca6c4e2c00b22888accd538bb"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakertopo.h",
+      "bytes": 363,
+      "sha256": "01d4018cf85da28fcccac35d40f486936c22c0610bd7e227e31eafb5534500c8"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakertoptable.h",
+      "bytes": 6182,
+      "sha256": "20c629d1257709019d0503b7f1fa61cd62fd2335a836526c49b2faf23773f789"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/speakerwavtable.h",
+      "bytes": 27039,
+      "sha256": "064c8470af808765648f281d2c453208041dc9758f6888234fd428ed9c3d85ac"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsmictopo.cpp",
+      "bytes": 8522,
+      "sha256": "87311c5a35c42caa82d5da876cb4aed05d50c986fe201d7aba482004d1043303"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsmictopo.h",
+      "bytes": 726,
+      "sha256": "6fb4de5ada3ed059736f1b15eb17bd6cb35ab6fa290fc135606d50c29da35112"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsmictoptable.h",
+      "bytes": 9823,
+      "sha256": "98b1c3496bb04d629eb52f33676447c1bfaa8bf1d97e7bec825127e738df346d"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsmicwavtable.h",
+      "bytes": 13457,
+      "sha256": "634a16a6f2811a5788c9baba31358f54a7180d5789fc502da68100e8917a06e2"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsminipairs.h",
+      "bytes": 8339,
+      "sha256": "36fa0e0bcc46b41fd62c34b6bb0095f4c6e1bc38de93e13e67a9ba94a50e260f"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsminwavert.cpp",
+      "bytes": 5097,
+      "sha256": "627f7e4df00015b441e046ef75fcf6d6a11163e0d14bdb8f28d301599ed02e15"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsspeakertopo.cpp",
+      "bytes": 2610,
+      "sha256": "10bc673ddb52e8dcc2a602890e431845aa4c3ebddfe30fb657549396b586e0ec"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsspeakertopo.h",
+      "bytes": 550,
+      "sha256": "897b3ebd30b52bf13217fa52a884fd0a946d5776a4dda0556ea4db2bd71d1577"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsspeakertoptable.h",
+      "bytes": 6256,
+      "sha256": "17799ac20d80e9f0fa63c96710b5101ef7be06aa9e094c60e725708ef1b1f680"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhsspeakerwavtable.h",
+      "bytes": 25275,
+      "sha256": "ae391925bc699ce968aec4405fd4928225a3beef795888eca10ab04cfb685a88"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhstopo.cpp",
+      "bytes": 16441,
+      "sha256": "58278f7735be622db92b37cb075c8957230cda36b7253348211b77834611d9a1"
+    },
+    {
+      "path": "audio/sysvad/EndpointsCommon/usbhstopo.h",
+      "bytes": 1513,
+      "sha256": "9a2b1013b082f6dcc4bed721fb646cb87617f01520c8e4300516d98ebb9d11d7"
+    },
+    {
+      "path": "audio/sysvad/SysVadShared.h",
+      "bytes": 743,
+      "sha256": "9d2eaad56cb5d98a6f0635ea5f5b0b2ae0ddf25e84a16569fa1359704aa26b89"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/hdmitopo.cpp",
+      "bytes": 18500,
+      "sha256": "fdacbd2790e9c98169d21ba7b9192025dd72c6d32dbd3df40f62a0e485ae9e56"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/hdmitopo.h",
+      "bytes": 2142,
+      "sha256": "1d76f5494c38e49bdb3b53c0cc569c73ceeadb1d0dd662ed171a53fc68d6a591"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/hdmitoptable.h",
+      "bytes": 7397,
+      "sha256": "f5e72885efbd821f20244afe93895543927df3b6ad80cd7eb0fde91e00226d28"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/hdmiwavtable.h",
+      "bytes": 31289,
+      "sha256": "c8cdb3210a9211168152fe122f6be41478ab2c7e999065bd10cae67946a43161"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micarray2toptable.h",
+      "bytes": 7725,
+      "sha256": "ff567d3b95e98530b54a72d0b9952ac72029082fdc4173e598d7db3286366de9"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micarray2wavtable.h",
+      "bytes": 30331,
+      "sha256": "4e73f63522345b20d6474b2f09cf8aa15bd96ed1804f38642e011a58810f720c"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micarray3toptable.h",
+      "bytes": 7720,
+      "sha256": "e66b022ed47ffe141cf7ab5ff6d4da489e3f4a6a87e8728cdf80b9e8c7aacdd5"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micarray3wavtable.h",
+      "bytes": 13762,
+      "sha256": "40cbcb50cd4d6b6f4bb282337a49dda40cd46a78c6c8a2e58f18196e11ad6b0e"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micintopo.cpp",
+      "bytes": 8000,
+      "sha256": "e9faf4298ed3994449848275b1bf63b533e69368ef7ce9ab5784765ffc206ba9"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micintopo.h",
+      "bytes": 360,
+      "sha256": "96ffa628b11a60591ad69bbe0d551904599b681164c1007807cc1bb85cae04d7"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micintoptable.h",
+      "bytes": 8027,
+      "sha256": "8ac471c705454612c748869d2cb6be8d1c34aab14bf60c71b40d2aa0dbd1d44e"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/micinwavtable.h",
+      "bytes": 12362,
+      "sha256": "7faefcd6bc67cdf58bfb271141b61c98ea49cde6922a0414897d355647768382"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/minipairs.h",
+      "bytes": 22725,
+      "sha256": "55505eb437fa32207e8e9428d4f0ddeff981f8372caa860243f8367c866e8bd2"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/spdiftopo.cpp",
+      "bytes": 1899,
+      "sha256": "7cdee647c81db124ab36cffa313d1a75a8d08e9919ad67e84a1c2e095dfe6b51"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/spdiftopo.h",
+      "bytes": 355,
+      "sha256": "44709d6da7605452a1de4a09bd2fc634ebe66e7350f24da2d59a2ddfc513607d"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/spdiftoptable.h",
+      "bytes": 5562,
+      "sha256": "518d9f76fd9e41d205f80848ff2793a0706ed08acc5e90c56affa9927418cd92"
+    },
+    {
+      "path": "audio/sysvad/TabletAudioSample/spdifwavtable.h",
+      "bytes": 24234,
+      "sha256": "f6ffc68529fabd38b6447059abe3804e24a21eb7b0478c572eec7f45e0af226b"
+    },
+    {
+      "path": "audio/sysvad/ToneGenerator.cpp",
+      "bytes": 6971,
+      "sha256": "7825bf5c935a1922f22b9157b482782f12499a62f47584dafd2a2a1e578843fd"
+    },
+    {
+      "path": "audio/sysvad/ToneGenerator.h",
+      "bytes": 1576,
+      "sha256": "d4b8024f81607e0cb3e443adc44cdb9f5d4aa493b2a15f8dd34997d4c59b54fb"
+    },
+    {
+      "path": "audio/sysvad/UnittestData.h",
+      "bytes": 445,
+      "sha256": "515b31207e922ffe59754f5e7cf9e18b307d5e1ef06c6c6c6ce98ec2f64af98d"
+    },
+    {
+      "path": "audio/sysvad/UsbHsDevice.cpp",
+      "bytes": 136341,
+      "sha256": "6790e72560941d0a3f40c36abdcb845f6efcd9075e4e9d8a669c4b941c0591ac"
+    },
+    {
+      "path": "audio/sysvad/UsbHsDevice.h",
+      "bytes": 21424,
+      "sha256": "1ec9374c697035bec2b3b470cd142eef2238f4f6caa79e94da38061176e9a527"
+    },
+    {
+      "path": "audio/sysvad/adapter.cpp",
+      "bytes": 36974,
+      "sha256": "70fe4d371151b4799857cd85cc3a83a7db8719e244546d97baa4910c833a2602"
+    },
+    {
+      "path": "audio/sysvad/basetopo.cpp",
+      "bytes": 18307,
+      "sha256": "ad4f8d106f78317613301d958af79fcd223eb9ae65b9e3ada3f4c6e8707377dc"
+    },
+    {
+      "path": "audio/sysvad/basetopo.h",
+      "bytes": 2575,
+      "sha256": "7810a9187528033cb5798e605e19105e2b0a3eaf2b624f432b1849ca6d5a3e72"
+    },
+    {
+      "path": "audio/sysvad/common.cpp",
+      "bytes": 144921,
+      "sha256": "b32801ad8d3ace8e124783058a2ccb6be5cb8be5f5c4059558c28ef0b2e63bc7"
+    },
+    {
+      "path": "audio/sysvad/common.h",
+      "bytes": 27685,
+      "sha256": "8e4a1e8cf9cd5906559ead8f667743617dba844cf4d48f4a7bb857e27ffe17ff"
+    },
+    {
+      "path": "audio/sysvad/hw.cpp",
+      "bytes": 7119,
+      "sha256": "c3582eb9102f7554e2e12e70319cb7c4f00ac19710ddeeb58f8194b6993dcbd5"
+    },
+    {
+      "path": "audio/sysvad/hw.h",
+      "bytes": 2999,
+      "sha256": "b204e36448b364c713da3151dce34c62b7328eb50f1f9494e2564a569d71617b"
+    },
+    {
+      "path": "audio/sysvad/ihvprivatepropertyset.h",
+      "bytes": 619,
+      "sha256": "e967bb20affc6e43efe7ed84d87935fa9577c53d7514b00b7f48bdb925f55f62"
+    },
+    {
+      "path": "audio/sysvad/kshelper.cpp",
+      "bytes": 25977,
+      "sha256": "a6b2a95af22fd411bbe7b5988c5087a503c684dbc4e8faa32542d747c2c85cda"
+    },
+    {
+      "path": "audio/sysvad/kshelper.h",
+      "bytes": 5807,
+      "sha256": "13472f133f00fb8acf5069dcb70c240218b0046d94df961c25570bd50f85373f"
+    },
+    {
+      "path": "audio/sysvad/savedata.cpp",
+      "bytes": 28566,
+      "sha256": "0e251ea38b7f91b80f3da8b00042c0045f0fd05a3703e22ff19a1aa5f40e764d"
+    },
+    {
+      "path": "audio/sysvad/savedata.h",
+      "bytes": 5207,
+      "sha256": "10de40b2f4e270148afd532b113eeccafec08d28aac102463a53c5ab04266b7d"
+    },
+    {
+      "path": "audio/sysvad/sysvad.h",
+      "bytes": 6958,
+      "sha256": "4e2304ca99e66f0e84b582995ef3205d6d16ecedae34cfc14bcbf1349bd01630"
+    }
+  ]
+}

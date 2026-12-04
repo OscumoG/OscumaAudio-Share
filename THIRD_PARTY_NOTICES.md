@@ -1,5 +1,13 @@
 # Componentes de terceros
 
+## Controlador de micrófono: SysVAD / Windows Driver Samples
+
+El proyecto `drivers/windows` deriva de SysVAD de Microsoft Windows Driver Samples. La revisión upstream, sus archivos y sus hashes quedan fijados en `drivers/windows/upstream.lock.json`. El script de preparación conserva los avisos de Microsoft y aplica las modificaciones de OscumaAudio Share.
+
+Esta parte se distribuye bajo **Microsoft Public License (MS-PL)**. La licencia completa se conserva en `drivers/windows/LICENSE-MS-PL.txt`. No debe describirse como código MIT ni retirarse sus avisos al redistribuir las fuentes o el controlador derivado. La aplicación y el APK no incluyen un controlador de WO Mic ni de AudioShare.
+
+Proyecto original: https://github.com/microsoft/Windows-driver-samples/tree/main/audio/sysvad
+
 ## NAudio 2.2.1
 
 La aplicación Windows utiliza NAudio y sus componentes, distribuidos bajo la licencia MIT.

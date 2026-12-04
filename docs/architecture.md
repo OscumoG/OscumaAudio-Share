@@ -4,9 +4,9 @@ Windows actúa como servidor y Android como cliente. Una conexión TLS transport
 
 ## Recorrido del sonido
 
-**Micrófono del teléfono → PC:** `AndroidAudio` captura mediante `AudioRecord`, el trabajador de captura convierte las muestras en PCM16 little endian y las coloca en una cola acotada. El único escritor TLS envía esas tramas. En Windows, el lector de red las encola y el trabajador de reproducción las entrega a WASAPI mediante `WindowsAudioBackend`.
+**Micrófono del teléfono → PC:** `AndroidAudio` captura mediante `AudioRecord`, el trabajador de captura convierte las muestras en PCM16 little endian y las coloca en una cola acotada. El único escritor TLS envía esas tramas. En Windows, el lector de red las encola y el trabajador de entrega llama a `WindowsAudioBackend`. Este escribe a `IntegratedMicrophone`, que alimenta el filtro KS del controlador propio. Windows expone su pin de captura como **OscumaAudio Microphone**, seleccionable por otras aplicaciones una vez instalado el controlador firmado. Si el usuario activa el monitor opcional, se envía además una copia a WASAPI para escucharse.
 
-**Audio del PC → teléfono:** Windows captura con WASAPI, encola PCM estéreo y lo envía desde su escritor TLS. Android recibe las tramas y su trabajador de reproducción alimenta `AudioTrack` sin bloquear esperando al otro sentido.
+**Audio del PC → teléfono:** Windows captura directamente con WASAPI, encola PCM estéreo y lo envía desde su escritor TLS. Android recibe las tramas y su trabajador de reproducción alimenta `AudioTrack` sin bloquear esperando al otro sentido. Esta ruta no depende del controlador del micrófono ni crea una salida virtual.
 
 ## Por qué cuatro tareas
 
@@ -31,6 +31,9 @@ Al detenerse una sesión se invalidan los dos estados, se cierran los sockets y 
 | Permisos y generaciones | `windows/DuplexState.cs` | `DuplexState.java` |
 | API de audio inyectable | `windows/IAudioBackend.cs` | `AudioDevices.java` |
 | Dispositivos reales | `windows/WindowsAudioBackend.cs` | `AndroidAudio.java` |
+| Reglas de captura, entrada y monitor | `windows/AudioRoutingOptions.cs` | Controles independientes de sesión |
+| Puente hacia el micrófono del sistema | `windows/IntegratedMicrophone.cs`, `MicrophoneProtocol.cs` | PCM mono por OAS1 |
+| Controlador de entrada propio | `drivers/windows/` | No se necesita controlador adicional en Android |
 | Captura sin retorno propio | `windows/ProcessLoopbackCapture.cs` | Efecto nativo AEC opcional |
 | Persistencia de sesión al salir de la pantalla | Proceso de escritorio | `AudioService.java` |
 | Serialización | `windows/Protocol.cs` | `Protocol.java` |
@@ -41,9 +44,11 @@ Los archivos Android están en `android/app/src/main/java/com/oscuma/audioshare/
 
 El modo de exclusión usa `ActivateAudioInterfaceAsync` y `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`. Captura las aplicaciones de todos los dispositivos de reproducción, excluyendo OscumaAudio Share y sus procesos hijos. Así no vuelve a enviar directamente el micrófono que la propia app reproduce. Requiere build 20348 o posterior.
 
-El modo de dispositivo usa WASAPI loopback con PCM48k/16bit/estéreo y conversión de formato de Windows. Si se usa simultáneamente con el micrófono, la salida de este debe ser diferente. Esa protección existe tanto en la interfaz como en la validación de la sesión; no se elimina para permitir una realimentación accidental.
+El modo de dispositivo usa WASAPI loopback con PCM48k/16bit/estéreo y conversión de formato de Windows. La entrada propia no reproduce la voz: puede funcionar al mismo tiempo sin exigir otro dispositivo de salida. Solo el monitor opcional puede crear retorno digital; si está activo en el mismo dispositivo capturado, la sesión exige exclusión de proceso o un destino de monitor distinto. La regla se valida en `AudioRoutingOptions` tanto desde la interfaz como desde `ServerSession`.
 
-Un **destino de reproducción** no se convierte por sí solo en un **micrófono del sistema**. Para que otra app reciba la señal hace falta un cable/controlador virtual externo. La app lo trata como un dispositivo de reproducción normal; no instala ni distribuye controladores.
+El puente enumera filtros KS de categoría audio y comprueba el identificador `ROOT\\OSCUMAAUDIO_MICROPHONE`; después consulta el contrato binario propio y su formato exacto. Un nombre visible o un dispositivo de otro producto no bastan. `BEGIN`, `WRITE` y `END` usan un token aleatorio; el controlador lo asocia al proceso productor. El ring PCM reside en memoria no paginada, está acotado a 100 ms y entrega silencio cuando falta audio. Cada cliente de captura tiene su cursor para no consumir las muestras de otro cliente.
+
+El código del controlador deriva de SysVAD, con un solo endpoint de captura y cero endpoints de reproducción registrados. Sigue pendiente obtener y probar un paquete firmado para distribución. Si falta el controlador, la app permite PC → teléfono y monitorización explícita, pero no declara disponible un micrófono del sistema. [Detalles del contrato y del instalador](microphone.md).
 
 ## Ciclo de vida Android
 
@@ -56,6 +61,8 @@ La reducción de eco se solicita a `AcousticEchoCanceler` asociado a `AudioRecor
 ## Referencias de implementación
 
 - [Microsoft: Application Loopback Capture Sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/).
+- [Microsoft: WASAPI loopback recording](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording).
+- [Microsoft: Audio Driver Samples / SysVAD](https://learn.microsoft.com/en-us/windows-hardware/drivers/samples/audio-driver-samples).
 - [Microsoft: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS](https://learn.microsoft.com/en-us/windows/win32/api/audioclientactivationparams/ns-audioclientactivationparams-audioclient_process_loopback_params).
 - [Android: tipos de servicio en primer plano](https://developer.android.com/develop/background-work/services/fgs/service-types).
 - [Android: AcousticEchoCanceler](https://developer.android.com/reference/android/media/audiofx/AcousticEchoCanceler).
