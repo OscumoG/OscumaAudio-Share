@@ -25,6 +25,11 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
@@ -40,7 +45,13 @@ import android.widget.*;
 public final class MainActivity extends Activity implements AudioService.Listener {
     private static final int MIC_PERMISSION = 20, NOTIFICATION_PERMISSION = 21, DIRECT_PERMISSION = 22;
     private EditText host, port, code;
-    private Button connect, both, resetLevels, resetPlaybackOptions;
+    private Button connect, both, pause, resetLevels, resetPlaybackOptions;
+    private final Button[] navigation = new Button[3];
+    private final ScrollView[] pages = new ScrollView[3];
+    private int selectedPage;
+    private static final int BG = Color.rgb(19, 17, 27), SURFACE = Color.rgb(32, 28, 44),
+            INPUT = Color.rgb(43, 38, 58), TEXT = Color.rgb(248, 245, 255), MUTED = Color.rgb(196, 186, 217),
+            ACCENT = Color.rgb(115, 65, 179), ACCENT_LIGHT = Color.rgb(211, 184, 255);
     private Switch mic, receive, echo;
     private SeekBar microphoneGain, playbackVolume, playbackBufferScale, playbackLoudness;
     private Spinner transport, directPeers;
@@ -66,12 +77,47 @@ public final class MainActivity extends Activity implements AudioService.Listene
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        int p = (int) (20 * getResources().getDisplayMetrics().density); root.setPadding(p, p, p, p);
-        ScrollView scroll = new ScrollView(this); scroll.addView(root);
-        TextView title = label(root, "OscumaAudio Share"); title.setTextSize(25);
-        label(root, "Windows + Android · v0.1.0-alpha.7");
-        label(root, "Conexión con Windows");
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(BG);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setBackgroundColor(SURFACE);
+        header.setPadding(dp(16), dp(12), dp(16), dp(8));
+        TextView title = label(header, "OscumaAudio Share");
+        title.setTextSize(23); title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setPadding(0, 0, 0, 0); title.setTextColor(ACCENT_LIGHT);
+        TextView version = note(header, "Android · v0.1.0-alpha.8");
+        version.setPadding(0, dp(2), 0, 0);
+        status = label(header, "Desconectado");
+        status.setTextIsSelectable(false); status.setMaxLines(3); status.setEllipsize(TextUtils.TruncateAt.END);
+        status.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Estado de la sesión")
+                .setMessage(status.getText()).setPositiveButton("Cerrar", null).show());
+        shell.addView(header);
+        LinearLayout nav = new LinearLayout(this);
+        nav.setPadding(dp(8), dp(4), dp(8), dp(4));
+        String[] names = {"Conexión", "Audio", "Ajustes"};
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            Button tab = new Button(this);
+            tab.setText(names[i]); tab.setTextSize(13); tab.setAllCaps(false);
+            tab.setMinHeight(dp(48)); tab.setMinimumWidth(0); tab.setMinWidth(0);
+            tab.setPadding(dp(4), dp(8), dp(4), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            nav.addView(tab, lp); navigation[i] = tab;
+            tab.setOnClickListener(v -> showPage(index));
+        }
+        shell.addView(nav);
+        FrameLayout content = new FrameLayout(this);
+        shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout connectionPage = makePage(content, 0);
+        LinearLayout audioPage = makePage(content, 1);
+        LinearLayout settingsPage = makePage(content, 2);
+        if (state != null) selectedPage = Math.max(0, Math.min(2, state.getInt("selectedPage", 0)));
+
+        LinearLayout root = card(connectionPage, "1. Preparar conexión",
+                "Elige el tipo de enlace. Prepararlo no activa el audio.");
         transport = new Spinner(this); transport.setSaveEnabled(false);
         ArrayAdapter<ConnectionMode> modes = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, ConnectionMode.values());
         modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); transport.setAdapter(modes); root.addView(transport);
@@ -97,6 +143,8 @@ public final class MainActivity extends Activity implements AudioService.Listene
             locationSettings.setOnClickListener(v -> openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
         }
         label(directPanel, "Al pulsar Enlazar PC se mantiene la conexión aunque cambies de app para copiar el código. La notificación permite desconectar; el audio sigue apagado hasta que lo actives.");
+        root = card(connectionPage, "2. Emparejar con Windows",
+                "Introduce los datos que muestra OscumaAudio Share en el PC.");
         label(root, "Dirección IP del PC");
         host = new EditText(this); host.setSingleLine(true); host.setHint("192.168.1.100");
         host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); root.addView(host);
@@ -107,29 +155,42 @@ public final class MainActivity extends Activity implements AudioService.Listene
         label(root, "Código de emparejamiento");
         code = new EditText(this); code.setSingleLine(true); code.setSaveEnabled(false);
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); root.addView(code);
-        echo = new Switch(this); echo.setText("Intentar reducción de eco del dispositivo");
-        echo.setChecked(getPreferences(MODE_PRIVATE).getBoolean("echo", false)); root.addView(echo);
-        echoStatus = label(root, AndroidAudio.hasEchoCanceler()
-                ? "Efecto de eco detectado; su eficacia depende del teléfono"
-                : "Este teléfono no anuncia reducción de eco; usa auriculares");
         connect = new Button(this); connect.setText("Conectar"); root.addView(connect);
-        both = new Button(this); both.setText("Activar micrófono + audio del PC"); root.addView(both);
+        Button goAudio = new Button(this); goAudio.setText("Ir a controles de audio"); root.addView(goAudio);
+        goAudio.setOnClickListener(v -> showPage(1));
+        root = card(audioPage, "Control de transmisión",
+                "Cada dirección también debe estar habilitada en Windows.");
+        both = new Button(this); both.setText("Activar ambos"); root.addView(both);
+        pause = new Button(this); pause.setText("Pausar todo"); root.addView(pause);
+        pause.setOnClickListener(v -> requestFlags(0));
+        root = card(audioPage, "Teléfono → PC", "Comparte el micrófono con las aplicaciones de Windows.");
         mic = new Switch(this); mic.setSaveEnabled(false); mic.setText("Compartir mi micrófono"); root.addView(mic);
         micStatus = label(root, "Micrófono: apagado");
         AudioLevels.Snapshot savedLevels = AudioService.loadAudioLevels(this).snapshot();
         microphoneGainLabel = label(root, "");
         microphoneGain = levelSlider(root, "Ganancia del micrófono", AudioLevels.MAX_MICROPHONE_PERCENT,
                 savedLevels.microphonePercent);
+        root = card(audioPage, "PC → teléfono", "Escucha el audio del PC sin configurar una salida virtual.");
         receive = new Switch(this); receive.setSaveEnabled(false); receive.setText("Recibir audio del PC"); root.addView(receive);
         audioStatus = label(root, "Audio del PC: apagado");
         playbackVolumeLabel = label(root, "");
         playbackVolume = levelSlider(root, "Volumen del audio del PC", AudioLevels.MAX_PLAYBACK_PERCENT,
                 savedLevels.playbackPercent);
+        root = card(audioPage, "Niveles y privacidad", "Un nivel de 0 % silencia; apagar el interruptor detiene la captura.");
         resetLevels = new Button(this); resetLevels.setText("Restablecer niveles al 100 %"); root.addView(resetLevels);
         updateLevelLabels();
-        label(root, "Los niveles se pueden ajustar sin desconectar. Una ganancia superior al 100 % puede distorsionar una voz fuerte.");
-        label(root, "Poner el micrófono al 0 % silencia la señal; usa su interruptor para detener la captura.");
-        label(root, "Búfer y realce del audio del PC");
+        note(root, "Los niveles cambian en vivo. Una ganancia superior al 100 % puede distorsionar una voz fuerte.");
+        note(root, "La sesión puede continuar con la pantalla bloqueada. Desconecta desde Conexión o desde la notificación.");
+        note(root, "Usa auriculares para reducir el eco acústico.");
+        Button goSettings = new Button(this); goSettings.setText("Ajustes avanzados"); root.addView(goSettings);
+        goSettings.setOnClickListener(v -> showPage(2));
+        root = card(settingsPage, "Micrófono", "El ajuste de eco se elige antes de conectar.");
+        echo = new Switch(this); echo.setText("Intentar reducción de eco del dispositivo");
+        echo.setChecked(getPreferences(MODE_PRIVATE).getBoolean("echo", false)); root.addView(echo);
+        echoStatus = label(root, AndroidAudio.hasEchoCanceler()
+                ? "Efecto de eco detectado; su eficacia depende del teléfono"
+                : "Este teléfono no anuncia reducción de eco; usa auriculares");
+        root = card(settingsPage, "Reproducción avanzada", "Ajusta el búfer y realce del audio del PC.");
         AudioSharePlaybackOptions.Snapshot savedPlayback = AudioService.loadPlaybackOptions(this).snapshot();
         playbackBufferLabel = label(root, "");
         playbackBufferScale = playbackSlider(root, "Multiplicador del búfer de reproducción",
@@ -148,11 +209,8 @@ public final class MainActivity extends Activity implements AudioService.Listene
         label(root, "Un búfer mayor permite acumular más audio y puede añadir retardo. El cambio se aplica al apagar y volver a activar Recibir audio del PC; el micrófono puede seguir activo.");
         label(root, "El realce cambia durante la reproducción y depende del teléfono. Empieza con poco realce para evitar distorsión.");
         playbackTuningStatus = label(root, "Los ajustes se aplicarán al activar la recepción.");
-        status = label(root, "Desconectado");
-        label(root, "Puedes usar ambas direcciones a la vez. Cada una también debe estar habilitada en Windows.");
-        label(root, "La sesión continúa con la pantalla bloqueada. Detén el audio desde aquí o desde la notificación.");
-        label(root, "Usa auriculares para evitar eco acústico. En Windows, elige la entrada OscumaAudio Microphone o un cable virtual instalado para la voz; el audio del PC se captura directamente.");
-        label(root, "Código de audio basado en Audio Share (mkckr0), Apache 2.0.");
+        root = card(settingsPage, "Acerca de", "Código de audio basado en Audio Share (mkckr0), Apache 2.0.");
+        note(root, "Para utilizar la voz en otras aplicaciones, elige en Windows la entrada propia o un cable virtual instalado.");
         Button upstream = new Button(this); upstream.setText("Proyecto Audio Share"); root.addView(upstream);
         upstream.setOnClickListener(v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/mkckr0/audio-share"))); }
@@ -195,11 +253,84 @@ public final class MainActivity extends Activity implements AudioService.Listene
             } catch (RuntimeException e) { directStatus.setText("No se pudo iniciar el enlace: " + e.getMessage()); }
         });
         directDisconnect.setOnClickListener(v -> { if (service != null) service.disconnectDirect(); });
-        setContentView(scroll); renderDisconnected();
+        stylePage(connectionPage); stylePage(audioPage); stylePage(settingsPage);
+        primary(connect); primary(both);
+        setContentView(shell); showPage(selectedPage); renderDisconnected();
     }
 
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private LinearLayout makePage(FrameLayout container, int index) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(12), dp(4), dp(12), dp(16));
+        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
+        container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        pages[index] = scroll;
+        return page;
+    }
+    private GradientDrawable background(int color, int corner) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color); drawable.setCornerRadius(dp(corner)); return drawable;
+    }
+    private LinearLayout card(LinearLayout parent, String heading, String description) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(background(SURFACE, 16));
+        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(12); parent.addView(panel, lp);
+        TextView title = label(panel, heading);
+        title.setTextColor(ACCENT_LIGHT); title.setTextSize(17);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setPadding(0, 0, 0, dp(2));
+        note(panel, description);
+        return panel;
+    }
     private TextView label(LinearLayout root, String text) {
-        TextView view = new TextView(this); view.setText(text); view.setPadding(0, 12, 0, 4); root.addView(view); return view;
+        TextView view = new TextView(this);
+        view.setText(text); view.setTextColor(TEXT); view.setTextSize(14);
+        view.setPadding(0, dp(8), 0, dp(4)); root.addView(view); return view;
+    }
+    private TextView note(LinearLayout root, String text) {
+        TextView view = label(root, text);
+        view.setTextSize(13); view.setTextColor(MUTED);
+        return view;
+    }
+    private ColorStateList buttonColors(int enabled) {
+        return new ColorStateList(new int[][] { new int[] {-android.R.attr.state_enabled}, new int[] {} },
+                new int[] {INPUT, enabled});
+    }
+    private void primary(Button button) { button.setBackgroundTintList(buttonColors(ACCENT)); }
+    private void stylePage(View view) {
+        if (view instanceof Button && !(view instanceof Switch)) {
+            Button button = (Button) view;
+            button.setAllCaps(false); button.setMinHeight(dp(48));
+            button.setTextColor(new ColorStateList(new int[][] {new int[] {-android.R.attr.state_enabled}, new int[] {}},
+                    new int[] {MUTED, TEXT}));
+            button.setBackgroundTintList(buttonColors(INPUT));
+        }
+        if (view instanceof Switch) {
+            Switch toggle = (Switch) view;
+            toggle.setMinHeight(dp(48));
+            toggle.setSwitchPadding(dp(12));
+        }
+        if (view instanceof EditText || view instanceof Spinner) view.setMinimumHeight(dp(48));
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) stylePage(group.getChildAt(i));
+        }
+    }
+    private void showPage(int index) {
+        selectedPage = index;
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            navigation[i].setSelected(i == index);
+            navigation[i].setBackgroundTintList(buttonColors(i == index ? ACCENT : INPUT));
+            navigation[i].setTextColor(TEXT);
+        }
     }
     private SeekBar levelSlider(LinearLayout root, String description, int maximum, int value) {
         SeekBar slider = new SeekBar(this);
@@ -376,6 +507,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         playbackBufferScale.setEnabled(true); playbackLoudness.setEnabled(true); resetPlaybackOptions.setEnabled(true);
         host.setEnabled(!running); port.setEnabled(!running); code.setEnabled(!running); echo.setEnabled(!running);
         mic.setEnabled(ready); receive.setEnabled(ready); both.setEnabled(ready && source.localFlags() != 3);
+        pause.setEnabled(ready && source.localFlags() != 0);
         connect.setEnabled(true); connect.setText(running ? (ready ? "Desconectar" : "Cancelar") : "Conectar");
         micStatus.setText("Micrófono: " + direction(source, 1));
         audioStatus.setText("Audio del PC: " + direction(source, 2));
@@ -395,7 +527,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
     private void renderDisconnected() {
         if (connect == null) return;
         updating = true; mic.setChecked(false); receive.setChecked(false); updating = false;
-        mic.setEnabled(false); receive.setEnabled(false); both.setEnabled(false); connect.setEnabled(service != null);
+        mic.setEnabled(false); receive.setEnabled(false); both.setEnabled(false); pause.setEnabled(false); connect.setEnabled(service != null);
         microphoneGain.setEnabled(service != null); playbackVolume.setEnabled(service != null); resetLevels.setEnabled(service != null);
         playbackBufferScale.setEnabled(service != null); playbackLoudness.setEnabled(service != null);
         resetPlaybackOptions.setEnabled(service != null);
@@ -432,6 +564,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("connectionMode", selectedMode.ordinal());
+        state.putInt("selectedPage", selectedPage);
         super.onSaveInstanceState(state);
     }
 }

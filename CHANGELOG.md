@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.1.0-alpha.8
+
+- Windows y Android: interfaz oscura con acentos morados, navegación Conexión / Audio / Ajustes, secciones agrupadas y estado de sesión persistente.
+- Windows: cabecera con inicio/detención, controles de dispositivos y opciones de monitor agrupados, redimensionado de tarjetas, controles y etiquetas; conserva los eventos y reglas existentes de audio.
+- Android: páginas desplazables, navegación persistente al recrear la actividad, estado consultable, controles de micrófono y escucha agrupados, y botón Pausar todo que usa el permiso de transmisión existente.
+- Los motores de audio, TLS, OAS1, transporte y controlador no cambian. La compatibilidad de instalación Android depende de usar el certificado del APK previo; versionCode 8.
+- Pendiente: verificar visualmente la interfaz en Windows y teléfonos reales, incluidos DPI y tamaños de fuente.
+
 ## 0.1.0-alpha.7
 
 - Integra código de Audio Share de mkckr0, revisión `342751fe675367483170b002ec6054e243966dc0` / v0.3.4, adaptado de C++ a C# y de Kotlin a Java. Se conservan autoría, licencia Apache 2.0, avisos de modificación y trazabilidad de los archivos originales.

@@ -1,6 +1,8 @@
 # OscumaAudio Share
 
-**Windows y Android v0.1.0-alpha.7 · código de Audio Share integrado · audio en ambas direcciones**
+**Windows y Android v0.1.0-alpha.8 · interfaz renovada · audio en ambas direcciones**
+
+La interfaz se divide en **Conexión**, **Audio** y **Ajustes**, con estado de sesión visible en todas las secciones. Prepara la conexión y empareja desde Conexión, activa o pausa ambas direcciones y ajusta sus niveles desde Audio, y configura dispositivos (Windows) o búfer, realce y eco (Android) desde Ajustes. En Windows el botón de inicio/detención permanece en la cabecera. El protocolo y las rutas de audio de alpha.7 no cambian.
 
 Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, puedes elegir un **cable o mezclador virtual ya instalado**. El proyecto también conserva su entrada propia **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 

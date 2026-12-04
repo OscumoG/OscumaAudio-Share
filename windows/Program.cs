@@ -64,41 +64,116 @@ internal sealed class MainWindow : Form
         port.Value = preferences.Port;
         connection = new ConnectionPanel(() => (int)port.Value);
         desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
-        Text = "OscumaAudio Share · v0.1.0-alpha.7";
-        ClientSize = new Size(650, 780); MinimumSize = new Size(620, 540);
-        BackColor = Color.FromArgb(25, 18, 37); ForeColor = Color.FromArgb(239, 233, 249);
+        Text = "OscumaAudio Share · v0.1.0-alpha.8";
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(790, 720);
+        MinimumSize = new Size(520, 460);
+        BackColor = InterfaceStyle.Background; ForeColor = InterfaceStyle.Text;
         Font = new Font("Segoe UI", 10);
-        var panel = new FlowLayoutPanel
-        { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(20) };
-        void Label(string text) => panel.Controls.Add(new Label
-        { Text = text, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(3, 9, 3, 4) });
-        Label("OSCUMA AUDIO SHARE   ·   Windows + Android");
-        Label("CONEXIÓN CON EL TELÉFONO");
-        Label("Puerto TCP"); panel.Controls.Add(port); panel.Controls.Add(connection); panel.Controls.Add(start);
-        Label("Código de emparejamiento para Android"); panel.Controls.Add(pairing); panel.Controls.Add(copy);
-        panel.Controls.Add(state);
-        Label("MICRÓFONO Y AUDIO INDEPENDIENTES");
-        panel.Controls.Add(send); panel.Controls.Add(mic);
-        var modes = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        modes.Controls.AddRange([both, pause]); panel.Controls.Add(modes);
-        Label("Destino de la voz del teléfono"); panel.Controls.Add(microphoneMode);
-        panel.Controls.Add(existingDevice); panel.Controls.Add(existingDeviceHint); panel.Controls.Add(microphoneStatus);
-        var setup = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        setup.Controls.AddRange([refresh, install]); panel.Controls.Add(setup);
-        Label("Audio del PC → teléfono · captura directa, sin salida virtual");
+
+        // The same controls and handlers are retained; only their visual parents change.
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(12) };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var header = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top, ColumnCount = 2, RowCount = 2, BackColor = InterfaceStyle.Surface,
+            Padding = new Padding(12), Margin = new Padding(0, 0, 0, 10) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var brand = InterfaceStyle.Stack();
+        brand.Controls.Add(InterfaceStyle.Heading("OscumaAudio Share", 17));
+        brand.Controls.Add(InterfaceStyle.Note("Windows  ·  v0.1.0-alpha.8"));
+        header.Controls.Add(brand, 0, 0);
+        start.Anchor = AnchorStyles.Right;
+        header.Controls.Add(start, 1, 0);
+        state.Margin = new Padding(3, 9, 3, 3);
+        state.ForeColor = InterfaceStyle.Text;
+        state.AccessibleName = "Estado de la sesión";
+        header.Controls.Add(state, 0, 1);
+        header.SetColumnSpan(state, 2);
+        header.SizeChanged += (_, _) =>
+            state.MaximumSize = new Size(Math.Max(160, header.ClientSize.Width - header.Padding.Horizontal - 6), 0);
+
+        var tabs = InterfaceStyle.Navigation();
+        var connectPage = InterfaceStyle.Page(tabs, "Conexión");
+        var audioPage = InterfaceStyle.Page(tabs, "Audio");
+        var settingsPage = InterfaceStyle.Page(tabs, "Ajustes");
+
+        var networkCard = InterfaceStyle.Card(connectPage, "1. Preparar conexión",
+            "Elige el tipo de enlace. Prepararlo no activa el micrófono ni la escucha.");
+        networkCard.Controls.Add(InterfaceStyle.Label("Puerto TCP"));
+        networkCard.Controls.Add(port);
+        networkCard.Controls.Add(connection);
+        var pairingCard = InterfaceStyle.Card(connectPage, "2. Emparejar el teléfono",
+            "Inicia el servidor con el botón de la cabecera. Introduce el código en OscumaAudio Share para Android.");
+        pairingCard.Controls.Add(InterfaceStyle.Label("Código de emparejamiento"));
+        pairingCard.Controls.Add(pairing); pairingCard.Controls.Add(copy);
+        pairingCard.Controls.Add(InterfaceStyle.Note("Comparte el código solo con tu dispositivo. La conexión no activa el audio."));
+        var next = new Button { Text = "Ir a controles de audio", AutoSize = true };
+        next.Click += (_, _) => tabs.SelectedIndex = 1;
+        pairingCard.Controls.Add(next);
+
+        var actions = InterfaceStyle.Card(audioPage, "Control de transmisión",
+            "Cada dirección se autoriza por separado en ambos dispositivos. Usa los dos recorridos a la vez o pausa todo.");
+        actions.Controls.Add(InterfaceStyle.Row(both, pause));
+        var desktopCard = InterfaceStyle.Card(audioPage, "PC → teléfono",
+            "Escucha el audio de Windows mediante captura directa, sin una salida virtual adicional.");
+        desktopCard.Controls.Add(send);
+        desktopCard.Controls.Add(desktopLevelLabel);
+        desktopCard.Controls.Add(desktopLevel);
+        var phoneCard = InterfaceStyle.Card(audioPage, "Teléfono → PC",
+            "Usa el micrófono del teléfono mediante el destino configurado en Ajustes.");
+        phoneCard.Controls.Add(mic);
+        phoneCard.Controls.Add(route);
+        phoneCard.Controls.Add(InterfaceStyle.Note("El monitor de voz y el dispositivo de destino se configuran en Ajustes."));
+        var configure = new Button { Text = "Configurar dispositivos", AutoSize = true };
+        configure.Click += (_, _) => tabs.SelectedIndex = 2;
+        phoneCard.Controls.Add(configure);
+        var levelsCard = InterfaceStyle.Card(audioPage, "Niveles y privacidad",
+            "Un nivel de 0 % silencia la señal. Para detener la captura, apaga la dirección o pulsa Pausar todo.");
+        levelsCard.Controls.Add(resetLevels);
+        levelsCard.Controls.Add(InterfaceStyle.Note("Usa auriculares en el teléfono para reducir el eco acústico."));
+
+        var destinationCard = InterfaceStyle.Card(settingsPage, "Destino del micrófono",
+            "Selecciona la entrada propia o un cable/mezclador compatible ya instalado.");
+        destinationCard.Controls.Add(microphoneMode);
+        destinationCard.Controls.Add(existingDevice);
+        destinationCard.Controls.Add(existingDeviceHint);
+        destinationCard.Controls.Add(microphoneStatus);
+        destinationCard.Controls.Add(InterfaceStyle.Row(refresh, install));
+        var captureCard = InterfaceStyle.Card(settingsPage, "Captura del audio del PC",
+            "Conserva tu salida habitual de Windows. Elige el dispositivo que deseas compartir.");
         excludeSelf.Enabled = ProcessLoopbackCapture.IsSupported;
         excludeSelf.Checked = ProcessLoopbackCapture.IsSupported && preferences.ExcludeOwnAudio;
-        panel.Controls.Add(excludeSelf); panel.Controls.Add(capture);
-        panel.Controls.Add(desktopLevelLabel); panel.Controls.Add(desktopLevel);
-        panel.Controls.Add(monitor); panel.Controls.Add(monitorDevice);
-        panel.Controls.Add(monitorLevelLabel); panel.Controls.Add(monitorLevel);
-        panel.Controls.Add(resetLevels); panel.Controls.Add(route);
-        Label("Un nivel de 0% silencia la señal. Para detener la captura, apaga la dirección o pulsa Pausar todo.");
-        Label("Con un cable o mezclador existente, selecciona su entrada de grabación en Discord o el juego. Con el controlador propio, selecciona OscumaAudio Microphone. Conserva la salida habitual de Windows para escuchar el PC.");
-        Label("Usa auriculares en el teléfono para reducir el eco acústico.");
-        Controls.Add(panel);
-        foreach (var button in new[] { both, pause, refresh, install, start, copy, resetLevels })
-        { button.FlatStyle = FlatStyle.Flat; button.BackColor = Color.FromArgb(92, 48, 140); button.ForeColor = Color.White; }
+        captureCard.Controls.Add(excludeSelf);
+        captureCard.Controls.Add(capture);
+        var monitorCard = InterfaceStyle.Card(settingsPage, "Monitor de voz",
+            "Escucharte en el PC es opcional; no modifica las muestras enviadas al micrófono de otra aplicación.");
+        monitorCard.Controls.Add(monitor);
+        monitorCard.Controls.Add(monitorDevice);
+        monitorCard.Controls.Add(monitorLevelLabel);
+        monitorCard.Controls.Add(monitorLevel);
+        monitorCard.Controls.Add(InterfaceStyle.Note("Con un cable virtual, elige su extremo de grabación en Discord o en el juego."));
+
+        port.AccessibleName = "Puerto TCP";
+        pairing.AccessibleName = "Código de emparejamiento";
+        microphoneMode.AccessibleName = "Modo de destino del micrófono";
+        existingDevice.AccessibleName = "Dispositivo existente de destino de voz";
+        capture.AccessibleName = "Dispositivo de captura del PC";
+        monitorDevice.AccessibleName = "Salida del monitor de voz";
+        desktopLevel.AccessibleName = "Nivel enviado al teléfono";
+        monitorLevel.AccessibleName = "Volumen del monitor de voz";
+        layout.Controls.Add(header, 0, 0);
+        layout.Controls.Add(tabs, 0, 1);
+        Controls.Add(layout);
+        InterfaceStyle.Apply(layout);
+        InterfaceStyle.Primary(start);
+        InterfaceStyle.Primary(both);
+        tabs.SelectedIndexChanged += (_, _) => InterfaceStyle.FitSelectedPage(tabs);
+        Shown += (_, _) => InterfaceStyle.FitSelectedPage(tabs);
         LoadDevices();
         mic.CheckedChanged += (_, _) => ApplyFlags(mic);
         send.CheckedChanged += (_, _) => ApplyFlags(send);

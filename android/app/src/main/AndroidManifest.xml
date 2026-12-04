@@ -18,7 +18,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
-    <application android:label="OscumaAudio Share" android:theme="@android:style/Theme.Material.NoActionBar"
+    <application android:label="OscumaAudio Share" android:theme="@style/OscumaAudioTheme"
         android:allowBackup="false" android:usesCleartextTraffic="false">
         <service android:name=".AudioService" android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|mediaPlayback" />
