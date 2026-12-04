@@ -37,7 +37,8 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item README.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md -Destination publish/windows/
-          Copy-Item docs -Destination publish/windows/docs -Recurse -Force
+          $oasDocs = New-Item -ItemType Directory -Path publish/windows/docs -Force
+          Copy-Item docs/* -Destination $oasDocs.FullName -Recurse -Force
           $oasDriverDocs = New-Item -ItemType Directory -Path publish/windows/drivers/windows -Force
           Copy-Item drivers/windows/README.md, drivers/windows/LICENSE-MS-PL.txt -Destination $oasDriverDocs.FullName
           $oasInstallerDocs = New-Item -ItemType Directory -Path publish/windows/installer/windows -Force
