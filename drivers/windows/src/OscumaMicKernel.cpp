@@ -1,4 +1,5 @@
 // Copyright (c) OscumaAudio Share contributors. Licensed under MS-PL.
+#include <ntifs.h> // IoGetRequestorProcessId: identity of the original I/O request.
 #include <sysvad.h>
 #include "ContosoKeywordDetector.h"
 #include "simple.h"
@@ -84,7 +85,7 @@ NTSTATUS OamMicState::Property(PPCPROPERTY_REQUEST request) {
         return STATUS_INVALID_BUFFER_SIZE;
 
     // Aligned storage avoids unaligned 64-bit field reads. At most 1944 bytes.
-    struct Packet { OamWriteHeader header; uint8_t pcm[OAM_MAX_PCM_BYTES]; } packet = {};
+    struct Packet { OamWriteHeader header; OamUInt8 pcm[OAM_MAX_PCM_BYTES]; } packet = {};
     NTSTATUS status = ReadValue(request, &packet, valueBytes);
     if (!NT_SUCCESS(status)) return status;
     if (!OamValidSession(packet.header.session) ||
@@ -94,7 +95,7 @@ NTSTATUS OamMicState::Property(PPCPROPERTY_REQUEST request) {
 
     KIRQL oldIrql;
     KeAcquireSpinLock(&lock_, &oldIrql);
-    const uint64_t now = KeQueryInterruptTime();
+    const OamUInt64 now = KeQueryInterruptTime();
     const bool owned = lease_.Owns(packet.header.session.token, processId);
     if (id == OamBegin) {
         const bool fresh = !owned || !lease_.Active(now);
@@ -133,17 +134,17 @@ NTSTATUS PropertyHandler_OscumaMicrophone(PPCPROPERTY_REQUEST request) {
 }
 
 #pragma code_seg()
-void OamMicState::ExpireAudio(uint64_t now) {
+void OamMicState::ExpireAudio(OamUInt64 now) {
     if (!lease_.Active(now) && !audioExpired_) {
         ring_.Reset();
         audioExpired_ = true;
     }
 }
-void OamMicState::Consume(OamReadCursor& cursor, uint8_t* output, uint32_t bytes) {
+void OamMicState::Consume(OamReadCursor& cursor, OamUInt8* output, OamUInt32 bytes) {
     // All data, code and output DMA pages here are nonpaged. Chunk each copy to
     // cap spin-lock hold time even when the audio engine asks for a large buffer.
     while (bytes) {
-        uint32_t chunk = bytes > OAM_MAX_PCM_BYTES ? OAM_MAX_PCM_BYTES : bytes;
+        OamUInt32 chunk = bytes > OAM_MAX_PCM_BYTES ? OAM_MAX_PCM_BYTES : bytes;
         KIRQL oldIrql;
         KeAcquireSpinLock(&lock_, &oldIrql);
         ExpireAudio(KeQueryInterruptTime());

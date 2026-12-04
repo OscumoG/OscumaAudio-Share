@@ -16,10 +16,10 @@ public:
     _IRQL_requires_max_(PASSIVE_LEVEL)
     NTSTATUS Property(_In_ PPCPROPERTY_REQUEST request);
     _IRQL_requires_max_(DISPATCH_LEVEL)
-    void Consume(OamReadCursor& cursor, _Out_writes_bytes_(bytes) uint8_t* output, uint32_t bytes);
+    void Consume(OamReadCursor& cursor, _Out_writes_bytes_(bytes) OamUInt8* output, OamUInt32 bytes);
 
 private:
-    void ExpireAudio(uint64_t now);
+    void ExpireAudio(OamUInt64 now);
     KSPIN_LOCK lock_;
     OamPcmRing ring_;
     OamProducerLease lease_;

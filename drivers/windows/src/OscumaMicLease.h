@@ -7,24 +7,24 @@
 class OamProducerLease {
 public:
     void Clear() { token_ = lastWrite_ = 0; processId_ = 0; }
-    bool Active(uint64_t now) const {
+    bool Active(OamUInt64 now) const {
         return token_ != 0 && now >= lastWrite_ && now - lastWrite_ < OAM_LEASE_100NS;
     }
-    bool Owns(uint64_t token, uint32_t pid) const {
+    bool Owns(OamUInt64 token, OamUInt32 pid) const {
         return token != 0 && pid != 0 && token == token_ && pid == processId_;
     }
-    bool Begin(uint64_t token, uint32_t pid, uint64_t now) {
+    bool Begin(OamUInt64 token, OamUInt32 pid, OamUInt64 now) {
         if (!token || !pid || (!Owns(token, pid) && Active(now))) return false;
         token_ = token; processId_ = pid; lastWrite_ = now;
         return true;
     }
-    bool Renew(uint64_t token, uint32_t pid, uint64_t now) {
+    bool Renew(OamUInt64 token, OamUInt32 pid, OamUInt64 now) {
         if (!Owns(token, pid)) return false;
         lastWrite_ = now;
         return true;
     }
 private:
-    uint64_t token_ = 0;
-    uint64_t lastWrite_ = 0;
-    uint32_t processId_ = 0;
+    OamUInt64 token_ = 0;
+    OamUInt64 lastWrite_ = 0;
+    OamUInt32 processId_ = 0;
 };
