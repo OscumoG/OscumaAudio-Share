@@ -1,0 +1,10 @@
+OscumaAudio Share uses ZXing Android Embedded 4.3.0 for its native QR scanner.
+Project: https://github.com/journeyapps/zxing-android-embedded/tree/v4.3.0
+License: Apache License 2.0 (ZXing-Android-Apache-2.0.txt).
+
+The scanner uses ZXing core 3.4.1.
+Project: https://github.com/zxing/zxing/tree/zxing-3.4.1
+License and copyright notices: ZXing-Core-LICENSE.txt, included verbatim.
+
+These dependencies are unmodified. AndroidX dependencies use Apache License 2.0.
+This file is an attribution supplied by OscumaAudio Share, not an upstream NOTICE.

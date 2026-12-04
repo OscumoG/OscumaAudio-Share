@@ -2,7 +2,7 @@
 
 Windows actúa como servidor y Android como cliente. Una conexión TLS transporta audio en ambos sentidos. El modo simultáneo no alterna entre grabar y escuchar: mantiene ambos recorridos activos en paralelo.
 
-La alpha.7 integra adaptaciones atribuidas de Audio Share v0.3.4 en la captura del endpoint Windows y la reproducción Android. El transporte sigue siendo OAS1 sobre TLS y mantiene el destino de voz existente añadido en la alpha.6. La sesión básica conserva compatibilidad con el APK alpha.5; los nuevos ajustes Android pertenecen a la alpha.7. [Procedencia y mapa de integración](audio-share-integration.md).
+La alpha.9 mantiene las adaptaciones de Audio Share v0.3.4 en WASAPI y AudioTrack e incorpora un panel web local compartido. Los puentes nativos validan órdenes, rutas, preferencias y permisos. El transporte OAS1/TLS negocia telemetría y Opus mediante extensiones opcionales. La compatibilidad PCM usa el código sin sufijo. [Procedencia de Audio Share](audio-share-integration.md), [panel y ajustes](settings.md), [DSP y calidad](core-audio-settings.md).
 
 ## Enlace de red y sesión de audio
 
@@ -142,3 +142,25 @@ La reducción de eco se solicita a `AcousticEchoCanceler` asociado a `AudioRecor
 - [Android: AudioTrack.setVolume](https://developer.android.com/reference/android/media/AudioTrack#setVolume(float)).
 - [Android: SharedPreferences](https://developer.android.com/training/data-storage/shared-preferences).
 - [NAudio v2.2.1: WasapiCapture](https://github.com/naudio/NAudio/blob/v2.2.1/NAudio.Wasapi/WasapiCapture.cs).
+
+
+## Panel compartido y límites del puente
+
+`ui/` contiene los únicos archivos del panel. Windows usa `WebInterface` y una
+asignación de host local WebView2; Android intercepta recursos de assets desde
+`MainActivity`. Ambos fijan el origen `https://oscuma.local`, rechazan navegación
+externa y exponen órdenes concretas, sin un proxy genérico a archivos o procesos.
+Los mensajes nativos se serializan como JSON y el panel trata nombres de equipos,
+dispositivos y errores como texto. El panel no abre micrófonos mediante Web APIs.
+
+Las preferencias son instantáneas validadas, separadas de autorización de audio,
+código de emparejamiento, identificadores de procesos y operaciones del sistema.
+Cambiar el tema no reinicia el DSP. Solo una edición de la cadena de sonido
+publica un nuevo conjunto de filtros. Los perfiles e importaciones no activan
+canales, no ejecutan herramientas ni configuran el inicio con Windows.
+
+`Pcm16Dsp` procesa la fuente antes de enviarla. `AudioPacketEncoder` y
+`AudioPacketDecoder` mantienen fragmentos y estado Opus dentro de cada activación;
+la red conserva un único escritor y trabajadores independientes de captura,
+reproducción, envío y recepción. La grabación WAV tiene su propia cola acotada:
+una falla de disco no debe bloquear a la red ni a WASAPI/AudioRecord.

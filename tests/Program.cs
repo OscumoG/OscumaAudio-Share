@@ -6,6 +6,10 @@ RoutingTests.Run();
 MicrophonePlaybackTests.Run();
 AudioPreferencesTests.Run();
 AudioShareCaptureTests.Run();
+DspTests.Run();
+OpusCodecTests.Run();
+await StudioInterfaceTests.Run();
+ApplicationCaptureTests.Run();
 await UsbAdbTests.Run();
 MicrophoneProtocolTests.Run();
 InstallerTests.Run();
@@ -13,6 +17,7 @@ Console.WriteLine("PASS C# framing, validation and independent direction lifetim
 if (args.Length == 2 && args[0] == "--java-classes")
 {
     await DuplexIntegration.Run(args[1]);
+    await OpusCodecTests.CrossLanguage(args[1]);
     Console.WriteLine("PASS real C# / Java TLS duplex sessions (synthetic audio devices)");
 }
 else if (args.Length != 0) throw new ArgumentException("Usage: --java-classes DIRECTORY");

@@ -6,6 +6,21 @@ on:
 permissions:
   contents: read
 jobs:
+  interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tests/web/package-lock.json
+      - run: npm ci --prefix tests/web --ignore-scripts --no-audit --no-fund
+      - run: node tests/web/node_modules/playwright/cli.js install --with-deps chromium --only-shell
+      - name: Test the packaged interface and both native bridge contracts
+        run: node tests/web-interface.test.cjs
+      - name: Verify vendored source provenance and interface assets
+        run: python3 scripts/verify-vendored.py
   windows:
     runs-on: windows-latest
     steps:
@@ -114,16 +129,18 @@ jobs:
           javac -d /tmp/oas-tests android/app/src/main/java/com/oscuma/audioshare/Protocol.java tests/ProtocolSmoke.java
           java -cp /tmp/oas-tests com.oscuma.audioshare.ProtocolSmoke
       - run: gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
-      - name: Verify Audio Share license and attribution in APK
+      - name: Verify local interface and licenses in APK
         run: |
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
           with ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
-              for name in ('AudioShare-Apache-2.0.txt', 'AudioShare-NOTICE.txt'):
+              for name in ('AudioShare-Apache-2.0.txt', 'AudioShare-NOTICE.txt', 'Concentus-LICENSE.txt', 'QRCode-LICENSE.txt', 'ZXing-Core-LICENSE.txt', 'ZXing-Android-Apache-2.0.txt', 'ZXing-NOTICE.txt'):
                   expected = (Path('docs/licenses') / name).read_bytes()
                   assert apk.read('assets/licenses/' + name) == expected, f'Missing or changed license: {name}'
-          print('PASS Audio Share license and attribution packaged verbatim')
+              for name in ('index.html', 'styles.css', 'app.js', 'vendor/qrcode.js'):
+                  assert apk.read('assets/ui/' + name) == (Path('ui') / name).read_bytes(), f'Missing or changed interface asset: {name}'
+          print('PASS shared local interface and dependency licenses packaged verbatim')
           PY
       - uses: actions/upload-artifact@v4
         with:

@@ -12,6 +12,9 @@ internal sealed class DuplexState
     private const int Capacity = 6;
     private int local, remote, effective;
     private long revision, micGeneration, desktopGeneration;
+    private long droppedFrames;
+    public int QueuedFrames { get { lock (sync) return mic.Count + desktop.Count; } }
+    public long DroppedFrames { get { lock (sync) return droppedFrames; } }
     public DuplexSnapshot Snapshot
     {
         get { lock (sync) return new(local, remote, effective, revision, micGeneration, desktopGeneration); }
@@ -58,7 +61,7 @@ internal sealed class DuplexState
         {
             if ((effective & direction) == 0 || Generation(direction) != generation) return;
             var queue = direction == Protocol.MicFlag ? mic : desktop;
-            if (queue.Count == Capacity) queue.Dequeue();
+            if (queue.Count == Capacity) { queue.Dequeue(); droppedFrames++; }
             queue.Enqueue(new(generation, pcm));
         }
     }

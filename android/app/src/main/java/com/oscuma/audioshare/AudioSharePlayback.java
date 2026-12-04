@@ -24,6 +24,8 @@
  */
 package com.oscuma.audioshare;
 
+import android.content.Context;
+import android.media.AudioDeviceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
@@ -42,9 +44,17 @@ final class AudioSharePlayback implements AudioDevices.Speaker {
     private final int bufferScale, bufferBytes;
     private int appliedVolume = -1;
     private boolean closed;
+    private final DeviceAudioOptions.Snapshot deviceOptions;
+    private final AndroidAudioTelemetry telemetry;
+    private final RecordingController recording;
+    private final int minimumFrames;
+    private int currentScale, lastUnderruns;
+    private long lastAdaptation, stableSince;
+    private final long openedAt = android.os.SystemClock.elapsedRealtime();
 
-    static AudioSharePlayback open(AudioLevels levels, AudioSharePlaybackOptions options,
-                                   Consumer<String> report) throws IOException {
+    static AudioSharePlayback open(Context context, AudioLevels levels, AudioSharePlaybackOptions options,
+                                   DeviceAudioOptions.Snapshot deviceOptions, AndroidAudioTelemetry telemetry,
+                                   RecordingController recording, Consumer<String> report) throws IOException {
         java.util.Objects.requireNonNull(levels);
         java.util.Objects.requireNonNull(options);
         java.util.Objects.requireNonNull(report);
@@ -52,7 +62,7 @@ final class AudioSharePlayback implements AudioDevices.Speaker {
         int minimum = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT);
         final int bufferBytes;
-        try { bufferBytes = AudioSharePlaybackOptions.bufferSizeInBytes(minimum, selected.bufferScale); }
+        try { bufferBytes = AudioSharePlaybackOptions.bufferSizeInBytes(minimum, deviceOptions.adaptiveBuffer ? 10 : selected.bufferScale); }
         catch (IllegalArgumentException error) { throw new IOException(error.getMessage(), error); }
         try {
             AudioTrack track = new AudioTrack.Builder()
@@ -66,20 +76,32 @@ final class AudioSharePlayback implements AudioDevices.Speaker {
                     .setBufferSizeInBytes(bufferBytes)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
-            return new AudioSharePlayback(track, levels, options, report, selected.bufferScale, bufferBytes);
+            boolean ownershipTransferred = false;
+            try {
+                AudioDeviceInfo preferred = AndroidDeviceCatalog.find(context, deviceOptions.outputDeviceId, false);
+                if (preferred != null && !track.setPreferredDevice(preferred)) throw new IOException("Android rechazó la salida seleccionada");
+                ownershipTransferred = true;
+                return new AudioSharePlayback(track, levels, options, report, selected.bufferScale, bufferBytes,
+                        minimum, deviceOptions, telemetry, recording);
+            } catch (IOException | RuntimeException error) { if (!ownershipTransferred) track.release(); throw error; }
         } catch (RuntimeException error) {
             throw new IOException("No se pudo abrir la salida de audio del teléfono: " + error.getMessage(), error);
         }
     }
 
     private AudioSharePlayback(AudioTrack track, AudioLevels levels, AudioSharePlaybackOptions options,
-                               Consumer<String> report, int bufferScale, int bufferBytes) throws IOException {
+                               Consumer<String> report, int bufferScale, int bufferBytes, int minimumBytes,
+                               DeviceAudioOptions.Snapshot deviceOptions, AndroidAudioTelemetry telemetry,
+                               RecordingController recording) throws IOException {
         this.track = track;
         this.levels = levels;
         this.options = options;
         this.report = report;
         this.bufferScale = bufferScale;
         this.bufferBytes = bufferBytes;
+        this.deviceOptions = deviceOptions; this.telemetry = telemetry; this.recording = recording;
+        this.minimumFrames = (minimumBytes + 3) / 4;
+        this.currentScale = bufferScale;
         loudness = new AudioShareLoudness(() -> {
             LoudnessEnhancer enhancer = new LoudnessEnhancer(track.getAudioSessionId());
             return new AudioShareLoudness.Effect() {
@@ -96,9 +118,17 @@ final class AudioSharePlayback implements AudioDevices.Speaker {
         });
         try {
             if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new IOException("No se pudo abrir la salida PCM");
+            if (deviceOptions.adaptiveBuffer && track.setBufferSizeInFrames(minimumFrames * bufferScale) <= 0)
+                throw new IOException("Android no permite ajustar el búfer adaptativo");
+            telemetry.bufferFrames = track.getBufferSizeInFrames();
+            lastUnderruns = track.getUnderrunCount();
+            telemetry.underruns = lastUnderruns;
+            lastAdaptation = stableSince = android.os.SystemClock.elapsedRealtime();
             applyVolume();
             loudness.apply(options.snapshot().loudnessGainMb);
             track.play();
+            // A silent frame lets Android resolve the route without exposing PC audio to a fallback output.
+            if (deviceOptions.outputDeviceId != 0) track.write(new byte[4], 0, 4, AudioTrack.WRITE_NON_BLOCKING);
             reportStatus();
         } catch (IOException | RuntimeException error) {
             close();
@@ -108,12 +138,45 @@ final class AudioSharePlayback implements AudioDevices.Speaker {
 
     @Override public int write(byte[] pcm, int offset, int count) throws IOException {
         if (closed) throw new IOException("La reproducción está cerrada");
+        if (deviceOptions.outputDeviceId != 0) {
+            AudioDeviceInfo actual = track.getRoutedDevice();
+            if (actual == null) {
+                if (android.os.SystemClock.elapsedRealtime() - openedAt > 2000) throw new IOException("Android no confirmó la salida elegida");
+                return 0;
+            }
+            if (actual.getId() != deviceOptions.outputDeviceId) throw new IOException("Android cambió la salida elegida; recepción detenida");
+        }
         applyVolume();
         if (loudness.apply(options.snapshot().loudnessGainMb)) reportStatus();
         // Session retains any bytes not accepted. Playback never blocks its mic worker.
         int written = track.write(pcm, offset, count, AudioTrack.WRITE_NON_BLOCKING);
         if (written < 0) throw new IOException("AudioTrack: " + written);
+        if (written > 0) recording.offer("desktop", pcm, offset, written);
+        updateNativeState();
         return written;
+    }
+
+    private void updateNativeState() throws IOException {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastAdaptation < 1000) return;
+        lastAdaptation = now;
+        AudioDeviceInfo actual = track.getRoutedDevice();
+        telemetry.outputRoute = actual == null ? "Android está eligiendo la salida" : actual.getProductName().toString();
+        if (actual != null && deviceOptions.outputDeviceId != 0 && actual.getId() != deviceOptions.outputDeviceId)
+            throw new IOException("Android cambió la salida elegida; vuelve a seleccionar el dispositivo");
+        int underruns = track.getUnderrunCount();
+        telemetry.underruns = underruns;
+        if (deviceOptions.adaptiveBuffer) {
+            int next = currentScale;
+            if (underruns > lastUnderruns) { next = Math.min(10, currentScale + 1); stableSince = now; }
+            else if (now - stableSince >= 20000 && currentScale > bufferScale) { next--; stableSince = now; }
+            if (next != currentScale) {
+                int frames = track.setBufferSizeInFrames(minimumFrames * next);
+                if (frames > 0) { currentScale = next; telemetry.bufferFrames = frames; reportStatus(); }
+            }
+        }
+        lastUnderruns = underruns;
+        telemetry.bufferFrames = track.getBufferSizeInFrames();
     }
 
     private void applyVolume() throws IOException {
@@ -135,12 +198,14 @@ final class AudioSharePlayback implements AudioDevices.Speaker {
                         : "El teléfono no pudo aplicar el realce; la reproducción continúa";
         }
         // This is the requested AudioTrack buffer, not a measured end-to-end latency.
-        report.accept("Búfer de reproducción: " + bufferScale + "× (" + bufferBytes + " bytes solicitados). " + effect);
+        report.accept("Búfer de reproducción: " + currentScale + "× (" + telemetry.bufferFrames + " fotogramas nativos; "
+                + (deviceOptions.adaptiveBuffer ? "adaptativo" : "manual") + "). " + effect);
     }
 
     @Override public void close() {
         if (closed) return;
         closed = true;
+        telemetry.bufferFrames = 0; telemetry.outputRoute = "";
         loudness.close();
         try { track.pause(); } catch (RuntimeException ignored) { }
         try { track.flush(); } catch (RuntimeException ignored) { }

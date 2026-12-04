@@ -3,20 +3,45 @@ using NAudio.Wave;
 
 namespace OscumaAudioShare;
 
-internal sealed class WindowsAudioBackend(AudioRoutingOptions routing, AudioLevels levels) : IAudioBackend
+internal sealed class WindowsAudioBackend(AudioRoutingOptions routing, AudioLevels levels,
+    AudioProcessingOptions? processing = null, StudioRecording? recording = null) : IAudioBackend
 {
     public bool SupportsDuplex => routing.SupportsDuplex;
-    public void ValidateFlags(int flags) => routing.ValidateFlags(flags);
+    public void ValidateFlags(int flags)
+    {
+        routing.ValidateFlags(flags);
+        if ((flags & Protocol.DesktopFlag) == 0 || !routing.CaptureApplication) return;
+        try { using var process = ApplicationCapture.OpenVerified(routing.CaptureProcessId!.Value, routing.CaptureProcessStartTicks!.Value); }
+        catch (System.ComponentModel.Win32Exception e)
+        { throw new InvalidOperationException("No se puede acceder a la aplicación elegida. Actualiza la lista y selecciona una aplicación disponible.", e); }
+    }
     public IAudioCapture CreateCapture(Action<byte[]> onData, Action<Exception> onError)
     {
         routing.ValidateFlags(Protocol.DesktopFlag);
-        void Deliver(byte[] data) => onData(Pcm16Gain.ScaleCopy(data, levels.DesktopPercent));
-        return routing.ExcludeOwnAudio ? new ProcessLoopbackCapture(Deliver, onError)
+        var dsp = new Pcm16Dsp(2, () => processing?.Desktop ?? new DspSettings());
+        void Deliver(byte[] data)
+        {
+            byte[] output = dsp.Process(Pcm16Gain.ScaleCopy(data, levels.DesktopPercent));
+            recording?.Write(true, output);
+            onData(output);
+        }
+        return routing.CaptureApplication ? new ProcessLoopbackCapture(Deliver, onError,
+                new CaptureApplication(routing.CaptureProcessId!.Value, routing.CaptureProcessStartTicks!.Value, "Aplicación seleccionada"))
+            : routing.ExcludeOwnAudio ? new ProcessLoopbackCapture(Deliver, onError)
             : new AudioShareLoopbackCapture(routing.CaptureId!, Deliver, onError);
     }
-    public IAudioPlayback CreatePlayback(Action<Exception> onError) =>
-        MicrophonePlayback.Open(routing, levels, IntegratedMicrophone.OpenSink,
+    public IAudioPlayback CreatePlayback(Action<Exception> onError)
+    {
+        var output = MicrophonePlayback.Open(routing, levels, IntegratedMicrophone.OpenSink,
             id => new DevicePlayback(id, onError));
+        return recording == null ? output : new RecordedPlayback(output, recording);
+    }
+
+    private sealed class RecordedPlayback(IAudioPlayback output, StudioRecording recording) : IAudioPlayback
+    {
+        public void Write(byte[] pcm) { recording.Write(false, pcm); output.Write(pcm); }
+        public void Dispose() => output.Dispose();
+    }
 
     private sealed class DevicePlayback : IAudioPlayback
     {

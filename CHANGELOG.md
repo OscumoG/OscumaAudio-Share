@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.1.0-alpha.9
+
+- Panel compartido HTML/CSS/JavaScript, empaquetado para Windows/WebView2 y Android/WebView, con navegación, tarjetas, medidores, tema claro/oscuro/sistema, cuatro acentos, densidad y escala de texto. Sin dependencias remotas de interfaz; fallback nativo básico en Windows si falta WebView2 Runtime.
+- Puentes nativos con origen local fijo, navegación/red externa bloqueadas y órdenes/ajustes validados. Perfiles y preferencias no autorizan captura.
+- DSP en la fuente: EQ de diez bandas, ganancia, paso alto, puerta, compresor, limitador y AGC; balance/amplitud de la señal estéreo Windows.
+- Opus real mediante Concentus, negociado sobre OAS1/TLS: bitrate 16–300 kb/s en voz y 16–510 en escritorio, complejidad 0–10, límites de banda 4/6/8/12/20 kHz y bloques 10/20 ms. PCM sigue disponible; el motor interno conserva PCM16/48 kHz.
+- Códigos `:T2` para Opus/telemetría y código compatible de PCM. RTT medido mediante ping/pong, pico/RMS, tráfico, variación de llegada, colas y descartes locales con unidades explícitas.
+- Entrada/salida/fuente Android, efectos del dispositivo AEC/NS/AGC, búfer adaptativo basado en vaciados reales, notificación de pausa y cierre por inactividad.
+- Captura Windows por aplicación compatible, con verificación de identidad/vida del proceso. La selección de proceso es de sesión.
+- Perfiles equilibrado, voz, juegos y música; JSON validado y selectores de archivos nativos; QR local y escáner Android que solo rellena datos.
+- Grabación WAV local y explícita, con colas limitadas, aislamiento de errores y conservación de encabezados/PCM; Windows puede guardar ambas direcciones en archivos separados.
+- Bandeja, inicio con Windows, atajos y mantener para hablar opcionales. El desinstalador solo retira el inicio automático que pertenece a su instalación.
+- Se corrigen los fallos de compilación/lint de alpha.8: colisión `InterfaceStyle.Label` y atributo Android exclusivo de API 27.
+- Revisión de cierre y permisos: se invalidan autorizaciones Android tardías al pausar/desconectar, las grabaciones terminan antes de cerrar, los dispositivos ausentes no conservan una selección ajena y mantener para hablar se aplica también en la interfaz nativa.
+- El formulario conserva el puerto guardado y los datos editados; USB mediante ADB muestra su dirección de loopback. RTT y medidores caducan cuando dejan de recibir muestras válidas.
+- Nuevas pruebas de DSP/Opus, intercambio real C#/Java, negociación/privacidad, puentes, QR, preferencias, WAV, captura por proceso y navegador en tamaños de escritorio/teléfono. Las pruebas acústicas y de hardware siguen pendientes.
+
+[Guía de ajustes](docs/settings.md) · [Motor, calidad y límites](docs/core-audio-settings.md) · [Verificación](docs/testing.md).
+
 ## 0.1.0-alpha.8
 
 - Windows y Android: interfaz oscura con acentos morados, navegación Conexión / Audio / Ajustes, secciones agrupadas y estado de sesión persistente.

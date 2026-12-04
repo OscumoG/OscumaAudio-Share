@@ -22,6 +22,7 @@ import android.os.PowerManager;
 public final class AudioService extends Service implements Session.Events {
     static final String CONNECT = "com.oscuma.audioshare.CONNECT";
     static final String CONNECT_DIRECT = "com.oscuma.audioshare.CONNECT_DIRECT";
+    private static final String PAUSE = "com.oscuma.audioshare.PAUSE";
     private static final String STOP = "com.oscuma.audioshare.STOP";
     private static final String CHANNEL = "audio_session";
     private static final int NOTIFICATION = 1;
@@ -38,6 +39,7 @@ public final class AudioService extends Service implements Session.Events {
     private PowerManager.WakeLock wakeLock;
     private boolean connected;
     private int localFlags, activeFlags;
+    private long consentRevision;
     private String message = "Desconectado", echoInfo = "", address = "";
     private boolean echoRequested;
     private AudioLevels levels = new AudioLevels();
@@ -47,11 +49,34 @@ public final class AudioService extends Service implements Session.Events {
     private WifiDirectLink directLink;
     private ConnectionMode connectionMode = ConnectionMode.LAN;
     private boolean directForeground;
+    private AndroidPreferences preferences;
+    private final DeviceAudioOptions deviceOptions = new DeviceAudioOptions();
+    private volatile AudioQualitySettings microphoneQuality = AudioQualitySettings.defaults();
+    private final AudioProcessingOptions processing = new AudioProcessingOptions();
+    private AndroidAudioTelemetry telemetry = new AndroidAudioTelemetry();
+    private RecordingController recording;
+    private long idleSince;
+    private final Runnable idleCheck = new Runnable() {
+        @Override public void run() {
+            if (session != null && localFlags == 0) {
+                if (idleSince == 0) idleSince = android.os.SystemClock.elapsedRealtime();
+                int minutes = preferences.number("idleTimeoutMinutes");
+                if (minutes > 0 && android.os.SystemClock.elapsedRealtime() - idleSince >= minutes * 60000L)
+                    finish("Desconectado por inactividad del audio");
+            } else idleSince = 0;
+            main.postDelayed(this, 1000);
+        }
+    };
 
     @Override public void onCreate() {
         super.onCreate();
         levels = loadAudioLevels(this);
         playbackOptions = loadPlaybackOptions(this);
+        preferences = new AndroidPreferences(this);
+        recording = new RecordingController(this);
+        applyPreferenceValues(null);
+        if (!preferences.loadProblem().isEmpty()) message = preferences.loadProblem();
+        main.postDelayed(idleCheck, 1000);
         directLink = new WifiDirectLink(this, this::directChanged);
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Sesión de audio", NotificationManager.IMPORTANCE_LOW);
         channel.setDescription("Conexión de audio con el PC y botón para detenerla");
@@ -66,11 +91,61 @@ public final class AudioService extends Service implements Session.Events {
     boolean isConnected() { return connected; }
     int localFlags() { return localFlags; }
     int activeFlags() { return activeFlags; }
+    long consentRevision() { return consentRevision; }
     String message() { return message; }
     String echoInfo() { return echoInfo; }
     String playbackInfo() { return playbackInfo; }
     String address() { return address; }
-    boolean echoRequested() { return echoRequested; }
+    boolean echoRequested() { return preferences.flag("echoCancellation"); }
+    AndroidPreferences preferences() { return preferences; }
+    AudioQualitySettings activeMicQuality() { return session == null || (session.snapshot().effective & Protocol.MIC_FLAG) == 0 ? null : session.activeMicQuality(); }
+    boolean opusNegotiated() { return session != null && session.opusNegotiated(); }
+    String activeDesktopCodec() { return session == null ? null : session.activeDesktopCodec(); }
+    SessionStatistics.Snapshot statistics() { return session == null ? null : session.statistics(); }
+    AndroidAudioTelemetry telemetry() { return telemetry; }
+    RecordingController recording() { return recording; }
+    void applySettings(org.json.JSONObject candidate) throws org.json.JSONException, java.io.IOException {
+        org.json.JSONObject previous = preferences.snapshot();
+        if (!previous.getJSONObject("micQuality").toString().equals(candidate.getJSONObject("micQuality").toString())
+                && (localFlags & Protocol.MIC_FLAG) != 0)
+            throw new IllegalStateException("Apaga Compartir micrófono antes de cambiar su códec o calidad");
+        if (AndroidPreferences.routeChanged(previous, candidate) && (localFlags & Protocol.MIC_FLAG) != 0)
+            throw new IllegalStateException("Apaga Compartir micrófono antes de cambiar su dispositivo, fuente o efectos del teléfono");
+        if (AndroidPreferences.playbackRouteChanged(previous, candidate) && (localFlags & Protocol.DESKTOP_FLAG) != 0)
+            throw new IllegalStateException("Apaga Recibir audio antes de cambiar la salida o el búfer; el micrófono puede seguir activo");
+        if (session != null && (!previous.get("port").equals(candidate.get("port"))
+                || !previous.get("host").equals(candidate.get("host"))
+                || !previous.get("connectionMode").equals(candidate.get("connectionMode"))))
+            throw new IllegalStateException("Desconecta la sesión antes de cambiar sus datos de conexión");
+        if (!previous.get("inputDeviceId").equals(candidate.get("inputDeviceId")))
+            AndroidDeviceCatalog.find(this, Integer.parseInt(candidate.getString("inputDeviceId")), true);
+        if (!previous.get("outputDeviceId").equals(candidate.get("outputDeviceId")))
+            AndroidDeviceCatalog.find(this, Integer.parseInt(candidate.getString("outputDeviceId")), false);
+        if (!previous.get("microphoneSource").equals(candidate.get("microphoneSource"))
+                && "unprocessed".equals(candidate.getString("microphoneSource")) && !AndroidAudio.hasUnprocessedSource(this))
+            throw new IllegalArgumentException("Este teléfono no anuncia una fuente de micrófono sin procesar");
+        boolean leavingDirect = "wifiDirect".equals(previous.getString("connectionMode"))
+                && !"wifiDirect".equals(candidate.getString("connectionMode"));
+        preferences.apply(candidate);
+        applyPreferenceValues(previous);
+        // Switching the visible transport also closes our prepared P2P group
+        // and foreground notification; it must not become an invisible link.
+        if (leavingDirect) disconnectDirect();
+        else publish();
+    }
+    private void applyPreferenceValues(org.json.JSONObject previous) {
+        levels.set(preferences.number("microphonePercent"), preferences.number("playbackPercent"));
+        playbackOptions.set(preferences.number("bufferScale"), preferences.number("loudnessGainMb"));
+        deviceOptions.set(preferences.deviceOptions());
+        org.json.JSONObject current = preferences.snapshot();
+        if (previous == null || !String.valueOf(previous.opt("micQuality")).equals(String.valueOf(current.opt("micQuality"))))
+            microphoneQuality = preferences.micQuality();
+        // Equal settings retain DSP objects and filter history across theme/level/device edits.
+        if (previous == null || !String.valueOf(previous.opt("mic")).equals(String.valueOf(current.opt("mic"))))
+            processing.setMic(preferences.dsp("mic"));
+        if (previous == null || !String.valueOf(previous.opt("desktop")).equals(String.valueOf(current.opt("desktop"))))
+            processing.setDesktop(preferences.dsp("desktop"));
+    }
     ConnectionMode connectionMode() { return connectionMode; }
     boolean keepsDirectLink() { return directForeground; }
     WifiDirectLink.Snapshot directLink() { return directLink.snapshot(); }
@@ -131,6 +206,11 @@ public final class AudioService extends Service implements Session.Events {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || STOP.equals(intent.getAction())) { disconnect(); return START_NOT_STICKY; }
+        if (PAUSE.equals(intent.getAction())) {
+            if (session != null) setFlags(0);
+            else if (!directForeground) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (CONNECT_DIRECT.equals(intent.getAction())) {
             prepareDirect(intent.getStringExtra("peer"));
             return START_NOT_STICKY;
@@ -145,13 +225,18 @@ public final class AudioService extends Service implements Session.Events {
             // Resolve again in the service: a stale Activity/IP cannot route a
             // P2P session through LAN after its selected link has disappeared.
             address = connectionMode.serverAddress(intent.getStringExtra("host"), directLink.snapshot().serverAddress);
-            echoRequested = intent.getBooleanExtra("echo", false);
+            echoRequested = preferences.flag("echoCancellation");
+            // Retiring audio workers may close after the user starts another
+            // session. Keep their native route/effect reports in their own object.
+            telemetry = new AndroidAudioTelemetry(); idleSince = android.os.SystemClock.elapsedRealtime();
             Object token = new Object();
             playbackSessionToken = token;
             playbackInfo = "";
             Session next = new Session(address, intent.getIntExtra("port", Protocol.DEFAULT_PORT),
                     intent.getStringExtra("code"), echoRequested,
-                    new AndroidAudio(this, levels, playbackOptions, info -> playbackChanged(token, info)), this);
+                    new AndroidAudio(this, levels, playbackOptions, deviceOptions, processing, telemetry, recording,
+                            info -> playbackChanged(token, info)), this, () -> microphoneQuality);
+            consentRevision++;
             session = next; connected = false; localFlags = activeFlags = 0;
             message = "Conectando y verificando identidad…";
             echoInfo = echoRequested ? "Reducción de eco solicitada; pendiente de abrir el micrófono" : "Reducción de eco desactivada";
@@ -185,6 +270,9 @@ public final class AudioService extends Service implements Session.Events {
 
     /** Called on the main thread only, from an on-screen control after runtime permission. */
     void setFlags(int flags) {
+        // Even a repeat pause(0) is a new user decision. It invalidates an older
+        // microphone permission dialog before that dialog can enable capture.
+        consentRevision++;
         flags &= 3;
         if (!connected || session == null) return;
         if ((flags & Protocol.MIC_FLAG) != 0 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -195,11 +283,16 @@ public final class AudioService extends Service implements Session.Events {
             session.setFlags(retained);
             localFlags = retained;
             activeFlags &= retained;
+            recording.flagsChanged(retained);
         }
-        // Fail closed: Android must authorize the FGS type before a new audio bit is enabled.
+        // Validate capabilities before promoting Android's foreground types or publishing new consent.
+        session.validateFlags(flags);
         promote(flags);
-        localFlags = flags;
         session.setFlags(flags);
+        localFlags = flags;
+        if ((flags & Protocol.MIC_FLAG) == 0) echoInfo = "";
+        if ((flags & Protocol.DESKTOP_FLAG) == 0) playbackInfo = "";
+        recording.flagsChanged(flags);
         if (flags != 0 && !wakeLock.isHeld()) wakeLock.acquire();
         if (flags == 0 && wakeLock.isHeld()) wakeLock.release();
         publish();
@@ -211,10 +304,13 @@ public final class AudioService extends Service implements Session.Events {
     }
 
     private void finish(String reason) {
+        consentRevision++;
         boolean releaseDirect = directForeground || connectionMode == ConnectionMode.WIFI_DIRECT;
         directForeground = false;
         Session previous = session; session = null;
         playbackSessionToken = null;
+        recording.stop();
+        telemetry = new AndroidAudioTelemetry();
         if (previous != null) previous.stop();
         connected = false; localFlags = activeFlags = 0;
         message = reason; echoInfo = ""; playbackInfo = "";
@@ -238,6 +334,8 @@ public final class AudioService extends Service implements Session.Events {
     private Notification notification(int flags) {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent show = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pause = PendingIntent.getService(this, 2, new Intent(this, AudioService.class).setAction(PAUSE),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, AudioService.class).setAction(STOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String text = session == null ? (directForeground ? "Wi-Fi Direct · audio apagado" : "Conectando con tu PC")
@@ -249,8 +347,12 @@ public final class AudioService extends Service implements Session.Events {
                 .setContentTitle("OscumaAudio Share")
                 .setContentText(text).setContentIntent(show).setOngoing(true).setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, "Desconectar", stop).build());
-        if (session == null && directForeground)
+        if (session != null && flags != 0) {
+            result.addAction(new Notification.Action.Builder(null, "Pausar audio", pause).build());
+        }
+        if (session == null && directForeground) {
             result.setStyle(new Notification.BigTextStyle().bigText(text + "\n" + directLink.snapshot().message));
+        }
         return result.build();
     }
 
@@ -266,6 +368,9 @@ public final class AudioService extends Service implements Session.Events {
     @Override public void state(Session source, int flags) { main.post(() -> {
         if (session != source) return;
         activeFlags = source.snapshot().effective;
+        recording.flagsChanged(activeFlags);
+        if ((activeFlags & Protocol.MIC_FLAG) == 0) echoInfo = "";
+        if ((activeFlags & Protocol.DESKTOP_FLAG) == 0) playbackInfo = "";
         message = activeFlags == 3 ? "Micrófono y audio del PC activos simultáneamente" : "Conectado";
         publish();
     }); }
@@ -280,6 +385,8 @@ public final class AudioService extends Service implements Session.Events {
     @Override public void onTaskRemoved(Intent rootIntent) { disconnect(); super.onTaskRemoved(rootIntent); }
     @Override public void onDestroy() {
         listener = null;
+        main.removeCallbacks(idleCheck);
+        recording.stop();
         if (session != null) session.stop();
         session = null;
         playbackSessionToken = null;

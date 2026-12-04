@@ -1,570 +1,522 @@
-/*
- * Playback buffer/loudness controls adapted from Audio Share's AudioScreen.kt.
- * Copyright 2022-2024 mkckr0 <https://github.com/mkckr0>
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
- * Modified for OscumaAudio Share: Java/View controls and service-owned settings
- * instead of Compose/DataStore; range 1-10 and 0-3000 mB, default buffer 2.
- * Upstream: mkckr0/audio-share commit 342751fe675367483170b002ec6054e243966dc0,
- * android-app/app/src/main/java/io/github/mkckr0/audio_share_app/ui/screen/AudioScreen.kt.
- */
 package com.oscuma.audioshare;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
-import android.content.res.ColorStateList;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.text.TextUtils;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
-import android.net.Uri;
+import android.os.Looper;
 import android.provider.Settings;
-import android.text.InputType;
-import android.view.View;
-import android.widget.*;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import com.google.zxing.integration.android.IntentIntegrator;
+import com.google.zxing.integration.android.IntentResult;
 
+/** Offline HTML interface. Permissions, routes, files and audio remain native operations. */
 public final class MainActivity extends Activity implements AudioService.Listener {
     private static final int MIC_PERMISSION = 20, NOTIFICATION_PERMISSION = 21, DIRECT_PERMISSION = 22;
-    private EditText host, port, code;
-    private Button connect, both, pause, resetLevels, resetPlaybackOptions;
-    private final Button[] navigation = new Button[3];
-    private final ScrollView[] pages = new ScrollView[3];
-    private int selectedPage;
-    private static final int BG = Color.rgb(19, 17, 27), SURFACE = Color.rgb(32, 28, 44),
-            INPUT = Color.rgb(43, 38, 58), TEXT = Color.rgb(248, 245, 255), MUTED = Color.rgb(196, 186, 217),
-            ACCENT = Color.rgb(115, 65, 179), ACCENT_LIGHT = Color.rgb(211, 184, 255);
-    private Switch mic, receive, echo;
-    private SeekBar microphoneGain, playbackVolume, playbackBufferScale, playbackLoudness;
-    private Spinner transport, directPeers;
-    private ArrayAdapter<WifiDirectLink.Peer> directPeersAdapter;
-    private LinearLayout directPanel;
-    private Button directSearch, directConnect, directDisconnect;
-    private TextView transportHint, directStatus;
-    private ConnectionMode selectedMode = ConnectionMode.LAN;
-    private String manualAddress = "";
-    private TextView status, micStatus, audioStatus, echoStatus, microphoneGainLabel, playbackVolumeLabel;
-    private TextView playbackBufferLabel, playbackLoudnessLabel, playbackTuningStatus;
+    private static final int EXPORT_RECORDING = 30, EXPORT_SETTINGS = 31, IMPORT_SETTINGS = 32;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private WebView web;
     private AudioService service;
-    private boolean bound, updating, visible;
-    private int pendingPermissionFlags = -1;
-
+    private boolean visible, bound, pageReady, destroyed;
+    private final PendingAudioPermission pendingPermission = new PendingAudioPermission();
+    private String notice = "";
+    private File pendingExport;
+    private String pendingSettingsExport, pendingSettingsImport;
+    private JSONObject pairingDraft;
+    private String scanMode = "lan";
+    private final Runnable poll = new Runnable() {
+        @Override public void run() { if (!visible || destroyed) return; publishState(); main.postDelayed(this, 500); }
+    };
     private final ServiceConnection binding = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (!visible) return;
-            service = ((AudioService.LocalBinder) binder).service(); service.observe(MainActivity.this);
+            service = ((AudioService.LocalBinder) binder).service(); service.observe(MainActivity.this); applyPendingImport(); publishState();
         }
-        @Override public void onServiceDisconnected(ComponentName name) { service = null; renderDisconnected(); }
+        @Override public void onServiceDisconnected(ComponentName name) { pendingPermission.clear(); service = null; publishState(); }
     };
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        LinearLayout shell = new LinearLayout(this);
-        shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(BG);
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackgroundColor(SURFACE);
-        header.setPadding(dp(16), dp(12), dp(16), dp(8));
-        TextView title = label(header, "OscumaAudio Share");
-        title.setTextSize(23); title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setPadding(0, 0, 0, 0); title.setTextColor(ACCENT_LIGHT);
-        TextView version = note(header, "Android · v0.1.0-alpha.8");
-        version.setPadding(0, dp(2), 0, 0);
-        status = label(header, "Desconectado");
-        status.setTextIsSelectable(false); status.setMaxLines(3); status.setEllipsize(TextUtils.TruncateAt.END);
-        status.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Estado de la sesión")
-                .setMessage(status.getText()).setPositiveButton("Cerrar", null).show());
-        shell.addView(header);
-        LinearLayout nav = new LinearLayout(this);
-        nav.setPadding(dp(8), dp(4), dp(8), dp(4));
-        String[] names = {"Conexión", "Audio", "Ajustes"};
-        for (int i = 0; i < names.length; i++) {
-            final int index = i;
-            Button tab = new Button(this);
-            tab.setText(names[i]); tab.setTextSize(13); tab.setAllCaps(false);
-            tab.setMinHeight(dp(48)); tab.setMinimumWidth(0); tab.setMinWidth(0);
-            tab.setPadding(dp(4), dp(8), dp(4), dp(8));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(dp(2), 0, dp(2), 0);
-            nav.addView(tab, lp); navigation[i] = tab;
-            tab.setOnClickListener(v -> showPage(index));
+    @SuppressLint("SetJavaScriptEnabled") // Only immutable packaged assets, fixed origin, denied network/file access.
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        if (saved != null) {
+            scanMode = saved.getString("scanMode", "lan");
+            pendingExport = WavRecording.restoreExport(new File(getFilesDir(), "recordings"),
+                    saved.getString("recordingExport"));
+            String settingsExport = saved.getString("settingsExport");
+            if (settingsExport != null && settingsExport.length() <= 32768)
+                pendingSettingsExport = settingsExport;
         }
-        shell.addView(nav);
-        FrameLayout content = new FrameLayout(this);
-        shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout connectionPage = makePage(content, 0);
-        LinearLayout audioPage = makePage(content, 1);
-        LinearLayout settingsPage = makePage(content, 2);
-        if (state != null) selectedPage = Math.max(0, Math.min(2, state.getInt("selectedPage", 0)));
-
-        LinearLayout root = card(connectionPage, "1. Preparar conexión",
-                "Elige el tipo de enlace. Prepararlo no activa el audio.");
-        transport = new Spinner(this); transport.setSaveEnabled(false);
-        ArrayAdapter<ConnectionMode> modes = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, ConnectionMode.values());
-        modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); transport.setAdapter(modes); root.addView(transport);
-        if (state != null) try { selectedMode = ConnectionMode.fromId(state.getInt("connectionMode", 0)); }
-        catch (IllegalArgumentException ignored) { selectedMode = ConnectionMode.LAN; }
-        transport.setSelection(selectedMode.ordinal());
-        transportHint = label(root, "");
-        directPanel = new LinearLayout(this); directPanel.setOrientation(LinearLayout.VERTICAL); root.addView(directPanel);
-        label(directPanel, "1. Activa el anfitrión Wi-Fi Direct en Windows. 2. Busca y enlaza el PC; confirma allí. 3. Inicia el servidor de Windows y copia su código para conectar el audio.");
-        directSearch = new Button(this); directSearch.setText("Buscar PCs cercanos"); directPanel.addView(directSearch);
-        directPeers = new Spinner(this); directPeers.setSaveEnabled(false);
-        directPeersAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item);
-        directPeersAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        directPeers.setAdapter(directPeersAdapter); directPanel.addView(directPeers);
-        directConnect = new Button(this); directConnect.setText("Enlazar PC"); directPanel.addView(directConnect);
-        directDisconnect = new Button(this); directDisconnect.setText("Cerrar enlace Wi-Fi Direct"); directPanel.addView(directDisconnect);
-        directStatus = label(directPanel, "Preparando Wi-Fi Direct…");
-        Button wifiSettings = new Button(this); wifiSettings.setText("Ajustes Wi-Fi"); directPanel.addView(wifiSettings);
-        wifiSettings.setOnClickListener(v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
-        if (Build.VERSION.SDK_INT <= 32) {
-            label(directPanel, "Esta versión de Android necesita permiso de ubicación precisa y Ubicación activada para buscar dispositivos. OscumaAudio no calcula tu ubicación.");
-            Button locationSettings = new Button(this); locationSettings.setText("Ajustes de ubicación"); directPanel.addView(locationSettings);
-            locationSettings.setOnClickListener(v -> openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
-        }
-        label(directPanel, "Al pulsar Enlazar PC se mantiene la conexión aunque cambies de app para copiar el código. La notificación permite desconectar; el audio sigue apagado hasta que lo actives.");
-        root = card(connectionPage, "2. Emparejar con Windows",
-                "Introduce los datos que muestra OscumaAudio Share en el PC.");
-        label(root, "Dirección IP del PC");
-        host = new EditText(this); host.setSingleLine(true); host.setHint("192.168.1.100");
-        host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); root.addView(host);
-        manualAddress = getPreferences(MODE_PRIVATE).getString("host", ""); host.setText(manualAddress);
-        label(root, "Puerto TCP");
-        port = new EditText(this); port.setSingleLine(true); port.setInputType(InputType.TYPE_CLASS_NUMBER);
-        port.setText(getPreferences(MODE_PRIVATE).getString("port", String.valueOf(Protocol.DEFAULT_PORT))); root.addView(port);
-        label(root, "Código de emparejamiento");
-        code = new EditText(this); code.setSingleLine(true); code.setSaveEnabled(false);
-        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); root.addView(code);
-        connect = new Button(this); connect.setText("Conectar"); root.addView(connect);
-        Button goAudio = new Button(this); goAudio.setText("Ir a controles de audio"); root.addView(goAudio);
-        goAudio.setOnClickListener(v -> showPage(1));
-        root = card(audioPage, "Control de transmisión",
-                "Cada dirección también debe estar habilitada en Windows.");
-        both = new Button(this); both.setText("Activar ambos"); root.addView(both);
-        pause = new Button(this); pause.setText("Pausar todo"); root.addView(pause);
-        pause.setOnClickListener(v -> requestFlags(0));
-        root = card(audioPage, "Teléfono → PC", "Comparte el micrófono con las aplicaciones de Windows.");
-        mic = new Switch(this); mic.setSaveEnabled(false); mic.setText("Compartir mi micrófono"); root.addView(mic);
-        micStatus = label(root, "Micrófono: apagado");
-        AudioLevels.Snapshot savedLevels = AudioService.loadAudioLevels(this).snapshot();
-        microphoneGainLabel = label(root, "");
-        microphoneGain = levelSlider(root, "Ganancia del micrófono", AudioLevels.MAX_MICROPHONE_PERCENT,
-                savedLevels.microphonePercent);
-        root = card(audioPage, "PC → teléfono", "Escucha el audio del PC sin configurar una salida virtual.");
-        receive = new Switch(this); receive.setSaveEnabled(false); receive.setText("Recibir audio del PC"); root.addView(receive);
-        audioStatus = label(root, "Audio del PC: apagado");
-        playbackVolumeLabel = label(root, "");
-        playbackVolume = levelSlider(root, "Volumen del audio del PC", AudioLevels.MAX_PLAYBACK_PERCENT,
-                savedLevels.playbackPercent);
-        root = card(audioPage, "Niveles y privacidad", "Un nivel de 0 % silencia; apagar el interruptor detiene la captura.");
-        resetLevels = new Button(this); resetLevels.setText("Restablecer niveles al 100 %"); root.addView(resetLevels);
-        updateLevelLabels();
-        note(root, "Los niveles cambian en vivo. Una ganancia superior al 100 % puede distorsionar una voz fuerte.");
-        note(root, "La sesión puede continuar con la pantalla bloqueada. Desconecta desde Conexión o desde la notificación.");
-        note(root, "Usa auriculares para reducir el eco acústico.");
-        Button goSettings = new Button(this); goSettings.setText("Ajustes avanzados"); root.addView(goSettings);
-        goSettings.setOnClickListener(v -> showPage(2));
-        root = card(settingsPage, "Micrófono", "El ajuste de eco se elige antes de conectar.");
-        echo = new Switch(this); echo.setText("Intentar reducción de eco del dispositivo");
-        echo.setChecked(getPreferences(MODE_PRIVATE).getBoolean("echo", false)); root.addView(echo);
-        echoStatus = label(root, AndroidAudio.hasEchoCanceler()
-                ? "Efecto de eco detectado; su eficacia depende del teléfono"
-                : "Este teléfono no anuncia reducción de eco; usa auriculares");
-        root = card(settingsPage, "Reproducción avanzada", "Ajusta el búfer y realce del audio del PC.");
-        AudioSharePlaybackOptions.Snapshot savedPlayback = AudioService.loadPlaybackOptions(this).snapshot();
-        playbackBufferLabel = label(root, "");
-        playbackBufferScale = playbackSlider(root, "Multiplicador del búfer de reproducción",
-                AudioSharePlaybackOptions.MAX_BUFFER_SCALE - 1, savedPlayback.bufferScale - 1);
-        playbackLoudnessLabel = label(root, "");
-        playbackLoudness = playbackSlider(root, "Realce del audio recibido",
-                AudioSharePlaybackOptions.MAX_LOUDNESS_MB / AudioSharePlaybackOptions.LOUDNESS_STEP_MB,
-                savedPlayback.loudnessGainMb / AudioSharePlaybackOptions.LOUDNESS_STEP_MB);
-        resetPlaybackOptions = new Button(this); resetPlaybackOptions.setText("Restablecer búfer y realce");
-        root.addView(resetPlaybackOptions);
-        resetPlaybackOptions.setOnClickListener(v -> {
-            if (service != null) service.setPlaybackOptions(AudioSharePlaybackOptions.DEFAULT_BUFFER_SCALE,
-                    AudioSharePlaybackOptions.DEFAULT_LOUDNESS_MB);
-        });
-        updatePlaybackLabels();
-        label(root, "Un búfer mayor permite acumular más audio y puede añadir retardo. El cambio se aplica al apagar y volver a activar Recibir audio del PC; el micrófono puede seguir activo.");
-        label(root, "El realce cambia durante la reproducción y depende del teléfono. Empieza con poco realce para evitar distorsión.");
-        playbackTuningStatus = label(root, "Los ajustes se aplicarán al activar la recepción.");
-        root = card(settingsPage, "Acerca de", "Código de audio basado en Audio Share (mkckr0), Apache 2.0.");
-        note(root, "Para utilizar la voz en otras aplicaciones, elige en Windows la entrada propia o un cable virtual instalado.");
-        Button upstream = new Button(this); upstream.setText("Proyecto Audio Share"); root.addView(upstream);
-        upstream.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/mkckr0/audio-share"))); }
-            catch (RuntimeException error) { Toast.makeText(this, "No hay un navegador disponible", Toast.LENGTH_SHORT).show(); }
-        });
-        Button licenses = new Button(this); licenses.setText("Licencia y atribuciones de Audio Share"); root.addView(licenses);
-        licenses.setOnClickListener(v -> showAudioShareLicense());
-        mic.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
-        receive.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
-        both.setOnClickListener(v -> requestFlags(3));
-        resetLevels.setOnClickListener(v -> {
-            if (service != null) service.setAudioLevels(AudioLevels.DEFAULT_PERCENT, AudioLevels.DEFAULT_PERCENT);
-        });
-        connect.setOnClickListener(v -> { if (service != null && service.isRunning()) service.disconnect(); else begin(); });
-        transport.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (updating) return;
-                ConnectionMode next = ConnectionMode.fromId(position);
-                if (service != null && service.isRunning()) { transport.setSelection(service.connectionMode().ordinal()); return; }
-                if (next != selectedMode) {
-                    if (selectedMode == ConnectionMode.LAN) manualAddress = host.getText().toString();
-                    if (selectedMode == ConnectionMode.WIFI_DIRECT && service != null) service.disconnectDirect();
-                    selectedMode = next;
-                    if (next == ConnectionMode.LAN) host.setText(manualAddress);
+        String providerPackage = "";
+        try {
+            android.content.pm.PackageInfo provider = WebView.getCurrentWebViewPackage();
+            if (provider != null) {
+                providerPackage = provider.packageName;
+                String version = provider.versionName == null ? "" : provider.versionName;
+                int separator = version.indexOf('.');
+                String major = separator < 0 ? version : version.substring(0, separator);
+                if (major.matches("[0-9]+") && Long.parseLong(major) < 92) {
+                    showWebViewFallback(providerPackage, "El componente web del teléfono es antiguo (" + version + ").");
+                    return;
                 }
-                renderTransport();
             }
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
+            web = new WebView(this);
+        } catch (RuntimeException unavailable) {
+            showWebViewFallback(providerPackage, "Android no pudo iniciar su componente WebView.");
+            return;
+        }
+        web.setBackgroundColor(Color.rgb(16, 16, 25));
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        web.addJavascriptInterface(new NativeBridge(), "OscumaNative");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !request.isForMainFrame() || !WebUiPolicy.isEntry(request.getUrl().toString());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return !WebUiPolicy.isEntry(url); }
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) { pageReady = false; }
+            @Override public void onPageFinished(WebView view, String url) {
+                pageReady = WebUiPolicy.isEntry(url) && WebUiPolicy.isEntry(view.getUrl()); publishState();
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                String asset = "GET".equals(request.getMethod()) ? WebUiPolicy.assetPath(request.getUrl().toString()) : null;
+                if (asset != null) try {
+                    Map<String, String> headers = new HashMap<>();
+                    headers.put("Cache-Control", "no-store"); headers.put("X-Content-Type-Options", "nosniff");
+                    headers.put("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+                    return new WebResourceResponse(WebUiPolicy.mime(asset), "UTF-8", 200, "OK", headers, getAssets().open(asset));
+                } catch (java.io.IOException ignored) { }
+                return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", java.util.Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+            }
         });
-        directSearch.setOnClickListener(v -> discoverDirect());
-        directConnect.setOnClickListener(v -> {
-            if (service == null || service.isRunning() || !visible || selectedMode != ConnectionMode.WIFI_DIRECT) return;
-            if (!(directPeers.getSelectedItem() instanceof WifiDirectLink.Peer)) return;
-            WifiDirectLink.Peer peer = (WifiDirectLink.Peer) directPeers.getSelectedItem();
-            try {
-                startForegroundService(new Intent(this, AudioService.class).setAction(AudioService.CONNECT_DIRECT)
-                        .putExtra("peer", peer.address));
-                directConnect.setEnabled(false);
-                requestNotificationPermission();
-            } catch (RuntimeException e) { directStatus.setText("No se pudo iniciar el enlace: " + e.getMessage()); }
+        web.setDownloadListener((url, userAgent, disposition, mime, length) -> {
+            // Export is an explicit native document operation, never a URL download.
+            notice = "Usa Exportar en la aplicación para guardar archivos"; publishState();
         });
-        directDisconnect.setOnClickListener(v -> { if (service != null) service.disconnectDirect(); });
-        stylePage(connectionPage); stylePage(audioPage); stylePage(settingsPage);
-        primary(connect); primary(both);
-        setContentView(shell); showPage(selectedPage); renderDisconnected();
+        setContentView(web);
+        web.loadUrl(WebUiPolicy.ENTRY);
     }
-
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-
-    private LinearLayout makePage(FrameLayout container, int index) {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(12), dp(4), dp(12), dp(16));
-        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
-        container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        pages[index] = scroll;
-        return page;
-    }
-    private GradientDrawable background(int color, int corner) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color); drawable.setCornerRadius(dp(corner)); return drawable;
-    }
-    private LinearLayout card(LinearLayout parent, String heading, String description) {
+    private void showWebViewFallback(String providerPackage, String reason) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(background(SURFACE, 16));
-        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(12); parent.addView(panel, lp);
-        TextView title = label(panel, heading);
-        title.setTextColor(ACCENT_LIGHT); title.setTextSize(17);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setPadding(0, 0, 0, dp(2));
-        note(panel, description);
-        return panel;
-    }
-    private TextView label(LinearLayout root, String text) {
-        TextView view = new TextView(this);
-        view.setText(text); view.setTextColor(TEXT); view.setTextSize(14);
-        view.setPadding(0, dp(8), 0, dp(4)); root.addView(view); return view;
-    }
-    private TextView note(LinearLayout root, String text) {
-        TextView view = label(root, text);
-        view.setTextSize(13); view.setTextColor(MUTED);
-        return view;
-    }
-    private ColorStateList buttonColors(int enabled) {
-        return new ColorStateList(new int[][] { new int[] {-android.R.attr.state_enabled}, new int[] {} },
-                new int[] {INPUT, enabled});
-    }
-    private void primary(Button button) { button.setBackgroundTintList(buttonColors(ACCENT)); }
-    private void stylePage(View view) {
-        if (view instanceof Button && !(view instanceof Switch)) {
-            Button button = (Button) view;
-            button.setAllCaps(false); button.setMinHeight(dp(48));
-            button.setTextColor(new ColorStateList(new int[][] {new int[] {-android.R.attr.state_enabled}, new int[] {}},
-                    new int[] {MUTED, TEXT}));
-            button.setBackgroundTintList(buttonColors(INPUT));
-        }
-        if (view instanceof Switch) {
-            Switch toggle = (Switch) view;
-            toggle.setMinHeight(dp(48));
-            toggle.setSwitchPadding(dp(12));
-        }
-        if (view instanceof EditText || view instanceof Spinner) view.setMinimumHeight(dp(48));
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) stylePage(group.getChildAt(i));
-        }
-    }
-    private void showPage(int index) {
-        selectedPage = index;
-        for (int i = 0; i < pages.length; i++) {
-            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
-            navigation[i].setSelected(i == index);
-            navigation[i].setBackgroundTintList(buttonColors(i == index ? ACCENT : INPUT));
-            navigation[i].setTextColor(TEXT);
-        }
-    }
-    private SeekBar levelSlider(LinearLayout root, String description, int maximum, int value) {
-        SeekBar slider = new SeekBar(this);
-        slider.setMax(maximum); slider.setProgress(value); slider.setSaveEnabled(false);
-        slider.setContentDescription(description);
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (updating || !fromUser || service == null) return;
-                service.setAudioLevels(microphoneGain.getProgress(), playbackVolume.getProgress());
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+        panel.setPadding(padding, padding, padding, padding);
+        TextView title = new TextView(this); title.setText("OscumaAudio Share"); title.setTextSize(24);
+        panel.addView(title);
+        TextView explanation = new TextView(this); explanation.setTextSize(16);
+        explanation.setPadding(0, padding, 0, padding);
+        explanation.setText(reason + "\n\nActualiza o habilita Android System WebView (versión 92 o posterior) para mostrar la interfaz. "
+                + "Después, cierra y vuelve a abrir OscumaAudio Share. El motor de audio no se inicia por este aviso.");
+        panel.addView(explanation);
+        Button settings = new Button(this); settings.setText("Abrir ajustes del componente web");
+        settings.setOnClickListener(view -> {
+            try {
+                Intent intent = providerPackage.isEmpty() ? new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+                        : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", providerPackage, null));
+                startActivity(intent);
+            } catch (RuntimeException error) { Toast.makeText(this, "Abre Ajustes y busca Android System WebView", Toast.LENGTH_LONG).show(); }
         });
-        root.addView(slider);
-        return slider;
+        panel.addView(settings);
+        Button stop = new Button(this); stop.setText("Desconectar cualquier sesión de audio");
+        stop.setOnClickListener(view -> { if (service != null) service.disconnect(); }); panel.addView(stop);
+        ScrollView scroll = new ScrollView(this); scroll.addView(panel);
+        setContentView(scroll);
     }
-    private void updateLevelLabels() {
-        microphoneGainLabel.setText("Ganancia del micrófono: " + microphoneGain.getProgress() + " %");
-        playbackVolumeLabel.setText("Volumen del audio del PC: " + playbackVolume.getProgress() + " %");
+    private final class NativeBridge {
+        @JavascriptInterface public void postMessage(String json) {
+            if (json == null || json.length() > WebUiPolicy.MAX_MESSAGE_CHARS) return;
+            main.post(() -> handle(json));
+        }
     }
-    private SeekBar playbackSlider(LinearLayout root, String description, int maximum, int value) {
-        SeekBar slider = new SeekBar(this);
-        slider.setMax(maximum); slider.setProgress(value); slider.setSaveEnabled(false);
-        slider.setContentDescription(description);
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (updating || !fromUser || service == null) return;
-                service.setPlaybackOptions(playbackBufferScale.getProgress() + 1,
-                        playbackLoudness.getProgress() * AudioSharePlaybackOptions.LOUDNESS_STEP_MB);
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        root.addView(slider);
-        return slider;
-    }
-    private void updatePlaybackLabels() {
-        playbackBufferLabel.setText("Búfer: " + (playbackBufferScale.getProgress() + 1) + "× el mínimo del teléfono");
-        int decibels = playbackLoudness.getProgress();
-        playbackLoudnessLabel.setText("Realce: " + decibels + " dB" + (decibels == 0 ? " (apagado)" : ""));
-    }
-    private void showAudioShareLicense() {
+    private void handle(String text) {
+        if (destroyed || !visible || !WebUiPolicy.isEntry(web.getUrl())) return;
+        // Local JavaScript can request its first state before onPageFinished fires.
+        pageReady = true;
+        String id = "";
         try {
-            String text = readAsset("licenses/AudioShare-NOTICE.txt") + "\n\n" +
-                    readAsset("licenses/AudioShare-Apache-2.0.txt");
-            TextView content = new TextView(this); content.setText(text); content.setTextSize(12);
-            content.setTextIsSelectable(true);
-            int padding = (int) (16 * getResources().getDisplayMetrics().density);
-            content.setPadding(padding, padding, padding, padding);
-            ScrollView scroll = new ScrollView(this); scroll.addView(content);
-            new AlertDialog.Builder(this).setTitle("Audio Share · licencia y atribuciones")
-                    .setView(scroll).setPositiveButton("Cerrar", null).show();
-        } catch (java.io.IOException error) {
-            Toast.makeText(this, "No se pudieron abrir las licencias incluidas", Toast.LENGTH_LONG).show();
+            JSONObject message = new JSONObject(text);
+            Object rawId = message.opt("id"), rawAction = message.opt("action"), rawPayload = message.opt("payload");
+            if (!(rawId instanceof String) || ((String) rawId).length() > 80 || ((String) rawId).isEmpty()
+                    || !(rawAction instanceof String) || !(rawPayload instanceof JSONObject)) throw new IllegalArgumentException("Mensaje inválido");
+            id = (String) rawId;
+            String action = (String) rawAction;
+            JSONObject payload = (JSONObject) rawPayload;
+            if ("getState".equals(action)) { publishState(); reply(id, true, null, null); return; }
+            if (service == null) throw new IllegalStateException("El servicio de audio se está preparando");
+            JSONObject data = null;
+            switch (action) {
+                case "scanPairing":
+                    if (service.isRunning()) throw new IllegalStateException("Desconecta la sesión antes de escanear otro PC");
+                    scanMode = service.preferences().text("connectionMode");
+                    new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                            .setPrompt("Escanea el QR de OscumaAudio Share en tu PC")
+                            .setBeepEnabled(false).setBarcodeImageEnabled(false).initiateScan();
+                    break;
+                case "connect": begin(payload); break;
+                case "disconnect": pendingPermission.clear(); service.disconnect(); notice = ""; break;
+                case "setFlags": requestFlags(exactInt(payload, "flags", 0, 3)); break;
+                case "updateSettings": {
+                    JSONObject patch = payload.getJSONObject("patch");
+                    if (!patch.has("profile") && (patch.has("mic") || patch.has("desktop") || patch.has("bufferScale") || patch.has("adaptiveBuffer") || patch.has("micQuality")
+                            || patch.has("microphonePercent") || patch.has("playbackPercent") || patch.has("loudnessGainMb")))
+                        patch.put("profile", "custom");
+                    service.applySettings(service.preferences().candidate(patch, false)); notice = "Ajustes guardados"; break;
+                }
+                case "applyProfile": service.applySettings(service.preferences().profile(payload.getString("name"))); notice = "Perfil aplicado; el audio conserva sus interruptores"; break;
+                case "exportSettings": data = new JSONObject().put("json", service.preferences().exportJson()); break;
+                case "saveSettingsFile": saveSettingsFile(); break;
+                case "chooseSettingsFile": startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json")
+                        .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain"}), IMPORT_SETTINGS); break;
+                case "importSettings": service.applySettings(service.preferences().importCandidate(payload.getString("json"))); notice = "Configuración importada; los permisos de audio no cambian"; break;
+                case "refreshDevices": notice = "Dispositivos actualizados"; break;
+                case "discoverDirect": discoverDirect(); break;
+                case "connectDirect": connectDirect(payload.getString("address")); break;
+                case "disconnectDirect": service.disconnectDirect(); break;
+                case "openWifiSettings": startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); break;
+                case "openLocationSettings": startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); break;
+                case "showLicenses": showLicenses(); break;
+                case "startRecording": service.recording().start(payload.getString("direction"), service.activeFlags()); notice = "Grabación WAV iniciada"; break;
+                case "stopRecording": service.recording().stop(); notice = "Finalizando grabación WAV"; break;
+                case "exportRecording": exportRecording(); break;
+                default: throw new IllegalArgumentException("Acción no compatible: " + action);
+            }
+            reply(id, true, null, data); publishState();
+        } catch (Exception error) {
+            notice = error.getMessage() == null ? "No se pudo completar la acción" : error.getMessage();
+            if (!id.isEmpty()) reply(id, false, notice, null);
+            publishState();
         }
     }
-    private String readAsset(String name) throws java.io.IOException {
-        try (java.io.InputStream input = getAssets().open(name);
-             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            for (int read; (read = input.read(buffer)) != -1;) output.write(buffer, 0, read);
-            return new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+    private static int exactInt(JSONObject value, String key, int min, int max) throws JSONException {
+        Object raw = value.get(key);
+        if (!(raw instanceof Number)) throw new IllegalArgumentException("Número inválido: " + key);
+        double number = ((Number) raw).doubleValue();
+        if (!Double.isFinite(number) || number != Math.rint(number) || number < min || number > max)
+            throw new IllegalArgumentException("Número fuera de rango: " + key);
+        return (int) number;
+    }
+    private static ConnectionMode mode(String value) {
+        switch (value) {
+            case "lan": return ConnectionMode.LAN;
+            case "wifiDirect": return ConnectionMode.WIFI_DIRECT;
+            case "usb": return ConnectionMode.USB_ADB;
+            default: throw new IllegalArgumentException("Modo de conexión inválido");
         }
     }
-    private int checkboxFlags() { return (mic.isChecked() ? 1 : 0) | (receive.isChecked() ? 2 : 0); }
-
-    private void openSettings(String action) {
-        try { startActivity(new Intent(action)); }
-        catch (RuntimeException e) { directStatus.setText("No se pudieron abrir los ajustes: " + e.getMessage()); }
+    private static String modeName(ConnectionMode value) {
+        return value == ConnectionMode.LAN ? "lan" : value == ConnectionMode.USB_ADB ? "usb" : "wifiDirect";
+    }
+    private void begin(JSONObject payload) throws Exception {
+        if (!visible || service == null || service.isRunning()) throw new IllegalStateException("La sesión ya está iniciada");
+        pendingPermission.clear();
+        String requestedMode = payload.optString("mode", service.preferences().text("connectionMode"));
+        ConnectionMode selected = mode(requestedMode);
+        String manual = payload.optString("host", service.preferences().text("host"));
+        String address = selected.serverAddress(manual, service.directLink().serverAddress);
+        int port = payload.has("port") ? exactInt(payload, "port", 1024, 65535) : service.preferences().number("port");
+        String pair = payload.getString("code").trim();
+        if (!pair.matches("[0-9a-fA-F]{32}:[0-9a-fA-F]{64}(?::T[12])?")) throw new IllegalArgumentException("Código de emparejamiento inválido");
+        if (address.isEmpty() || address.length() > 253) throw new IllegalArgumentException("Dirección inválida");
+        JSONObject patch = new JSONObject().put("port", port).put("connectionMode", requestedMode);
+        if (selected == ConnectionMode.LAN) patch.put("host", address);
+        service.applySettings(service.preferences().candidate(patch, false));
+        Intent intent = new Intent(this, AudioService.class).setAction(AudioService.CONNECT)
+                .putExtra("host", address).putExtra("port", port).putExtra("code", pair).putExtra("mode", selected.ordinal());
+        startForegroundService(intent); pairingDraft = null; notice = "Conectando y verificando identidad…";
+        requestNotificationPermission();
+    }
+    private void requestFlags(int flags) {
+        pendingPermission.clear();
+        if (service == null || !service.isConnected() || !visible) throw new IllegalStateException("Conecta con el PC antes de activar el audio");
+        if ((flags & Protocol.MIC_FLAG) != 0 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            service.setFlags(flags & ~Protocol.MIC_FLAG);
+            pendingPermission.begin(service, service.consentRevision(), flags);
+            notice = "Autoriza el micrófono en el aviso de Android";
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+            return;
+        }
+        service.setFlags(flags); notice = "";
     }
     private void discoverDirect() {
-        if (service == null || service.isRunning() || !visible || selectedMode != ConnectionMode.WIFI_DIRECT) return;
+        if (service == null || service.isRunning() || !visible) throw new IllegalStateException("Desconecta el audio antes de buscar Wi-Fi Direct");
         if (checkSelfPermission(WifiDirectLink.runtimePermission()) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(WifiDirectLink.runtimePermissions(), DIRECT_PERMISSION); return;
         }
-        service.discoverDirect();
+        service.discoverDirect(); notice = "";
+    }
+    private void connectDirect(String address) {
+        if (service == null || service.isRunning() || !visible) throw new IllegalStateException("Desconecta el audio antes de enlazar el PC");
+        if (checkSelfPermission(WifiDirectLink.runtimePermission()) != PackageManager.PERMISSION_GRANTED)
+            throw new SecurityException("Busca los dispositivos y autoriza Wi-Fi Direct primero");
+        startForegroundService(new Intent(this, AudioService.class).setAction(AudioService.CONNECT_DIRECT).putExtra("peer", address));
+        requestNotificationPermission();
     }
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
     }
-    private void renderTransport() {
-        boolean running = service != null && service.isRunning();
-        transport.setEnabled(!running);
-        directPanel.setVisibility(selectedMode == ConnectionMode.WIFI_DIRECT ? View.VISIBLE : View.GONE);
-        host.setEnabled(!running && selectedMode == ConnectionMode.LAN);
-        if (selectedMode == ConnectionMode.LAN) {
-            transportHint.setText("Conecta PC y teléfono a la misma red. También admite la IP del enlace de tethering USB.");
-        } else if (selectedMode == ConnectionMode.USB_ADB) {
-            transportHint.setText("Conecta el cable USB, habilita y autoriza Depuración USB. En Windows elige USB y pulsa Preparar USB. Usa el mismo puerto y el código del servidor; este modo utiliza ADB reverse.");
-            host.setText("127.0.0.1");
-        } else {
-            transportHint.setText("Enlace directo con el PC, sin router. El emparejamiento Wi-Fi y el código de audio son pasos separados.");
-            WifiDirectLink.Snapshot link = service == null ? null : service.directLink();
-            host.setText(link == null ? "" : link.serverAddress);
-            directStatus.setText(link == null ? "Preparando Wi-Fi Direct…" : link.message);
-            directSearch.setEnabled(!running && link != null && link.supported && !link.busy && !link.ready);
-            directConnect.setEnabled(!running && link != null && !link.ready && (!link.busy || link.searching) && !link.peers.isEmpty());
-            directPeers.setEnabled(directConnect.isEnabled());
-            directDisconnect.setEnabled(link != null && (link.ready || link.busy || !link.peers.isEmpty()));
-            updateDirectPeers(link == null ? java.util.Collections.emptyList() : link.peers);
-        }
-        connect.setEnabled(service != null && (running || selectedMode != ConnectionMode.WIFI_DIRECT || service.directLink().ready));
-    }
-    private void updateDirectPeers(java.util.List<WifiDirectLink.Peer> peers) {
-        boolean same = directPeersAdapter.getCount() == peers.size();
-        for (int i = 0; same && i < peers.size(); i++) same = directPeersAdapter.getItem(i).toString().equals(peers.get(i).toString());
-        if (same) return;
-        WifiDirectLink.Peer selected = (WifiDirectLink.Peer) directPeers.getSelectedItem();
-        int selectedIndex = 0;
-        directPeersAdapter.setNotifyOnChange(false); directPeersAdapter.clear();
-        for (int i = 0; i < peers.size(); i++) {
-            WifiDirectLink.Peer peer = peers.get(i); directPeersAdapter.add(peer);
-            if (selected != null && selected.address.equalsIgnoreCase(peer.address)) selectedIndex = i;
-        }
-        directPeersAdapter.notifyDataSetChanged();
-        if (!peers.isEmpty()) directPeers.setSelection(selectedIndex);
-    }
+    @Override public void changed(AudioService source) { if (service == source) publishState(); }
 
-    private void begin() {
-        if (service == null || !visible) return;
+    private JSONObject state() throws JSONException {
+        JSONObject state = new JSONObject().put("platform", "android").put("version", "0.1.0-alpha.9")
+                .put("status", service == null ? "Preparando servicio de audio…" : service.message()).put("notice", notice)
+                .put("running", service != null && service.isRunning()).put("connected", service != null && service.isConnected())
+                .put("localFlags", service == null ? 0 : service.localFlags()).put("activeFlags", service == null ? 0 : service.activeFlags());
+        if (service == null) return state;
+        state.put("settings", service.preferences().snapshot());
+        AudioQualitySettings activeQuality = service.activeMicQuality();
+        state.put("activeMicQuality", activeQuality == null ? JSONObject.NULL : AndroidPreferences.qualityJson(activeQuality));
+        state.put("opusNegotiated", service.opusNegotiated());
+        state.put("activeDesktopCodec", service.activeDesktopCodec() == null ? JSONObject.NULL : service.activeDesktopCodec());
+        if (pairingDraft != null) state.put("pairingDraft", pairingDraft);
+        state.put("devices", new JSONObject().put("input", AndroidDeviceCatalog.devices(this, true)).put("output", AndroidDeviceCatalog.devices(this, false)));
+        state.put("capabilities", new JSONObject().put("micDsp", true).put("desktopDsp", false)
+                .put("echoCancellation", AndroidAudio.hasEchoCanceler()).put("noiseSuppression", AndroidAudio.hasNoiseSuppressor())
+                .put("hardwareAgc", AndroidAudio.hasAutomaticGain()).put("unprocessedSource", AndroidAudio.hasUnprocessedSource(this))
+                .put("adaptiveBuffer", true).put("qrPairing", getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)).put("recording", true).put("recordingFormats", new JSONArray().put("wav"))
+                .put("wifiDirect", service.directLink().supported).put("usb", true).put("profiles", true).put("importExport", true)
+                .put("codecs", new JSONArray().put("pcm").put("opus")).put("opusMicMaxKbps", 300).put("sampleRate", 48000).put("bitsPerSample", 16)
+                .put("dsp", new JSONObject().put("mic", true).put("desktop", false))
+                .put("effectNote", "Los efectos del teléfono se confirman al abrir el micrófono; su disponibilidad depende del dispositivo"));
+        WifiDirectLink.Snapshot link = service.directLink();
+        JSONArray peers = new JSONArray();
+        for (WifiDirectLink.Peer peer : link.peers) peers.put(new JSONObject().put("name", peer.name).put("address", peer.address).put("id", peer.address));
+        String selectedMode = service.isRunning() ? modeName(service.connectionMode()) : service.preferences().text("connectionMode");
+        state.put("connection", new JSONObject().put("mode", selectedMode).put("address", service.address())
+                .put("direct", new JSONObject().put("supported", link.supported).put("busy", link.busy).put("ready", link.ready)
+                        .put("searching", link.searching).put("status", link.message).put("serverAddress", link.serverAddress).put("peers", peers)));
+        JSONObject stats = new JSONObject().put("rttMs", JSONObject.NULL).put("jitterMs", JSONObject.NULL)
+                .put("micPeakDbfs", JSONObject.NULL).put("micRmsDbfs", JSONObject.NULL).put("desktopPeakDbfs", JSONObject.NULL)
+                .put("desktopRmsDbfs", JSONObject.NULL).put("txBytes", JSONObject.NULL).put("rxBytes", JSONObject.NULL)
+                .put("txBytesPerSecond", JSONObject.NULL).put("rxBytesPerSecond", JSONObject.NULL).put("queuedFrames", JSONObject.NULL)
+                .put("droppedFrames", JSONObject.NULL).put("uptimeSeconds", JSONObject.NULL);
+        SessionStatistics.Snapshot measured = service.statistics();
+        if (measured != null) stats.put("rttMs", measured.rttMs == null ? JSONObject.NULL : measured.rttMs)
+                .put("jitterMs", measured.jitterMs == null ? JSONObject.NULL : measured.jitterMs)
+                .put("micPeakDbfs", measured.micPeakDbfs).put("micRmsDbfs", measured.micRmsDbfs)
+                .put("desktopPeakDbfs", measured.desktopPeakDbfs).put("desktopRmsDbfs", measured.desktopRmsDbfs)
+                .put("txBytes", measured.txBytes).put("rxBytes", measured.rxBytes)
+                .put("txBytesPerSecond", measured.txBytesPerSecond).put("rxBytesPerSecond", measured.rxBytesPerSecond)
+                .put("queuedFrames", measured.queuedFrames).put("droppedFrames", measured.droppedFrames).put("uptimeSeconds", measured.uptimeSeconds);
+        AndroidAudioTelemetry nativeStats = service.telemetry();
+        stats.put("underruns", (service.activeFlags() & Protocol.DESKTOP_FLAG) == 0 ? JSONObject.NULL : nativeStats.underruns)
+                .put("bufferFrames", nativeStats.bufferFrames == 0 ? JSONObject.NULL : nativeStats.bufferFrames);
+        state.put("stats", stats).put("audioInfo", new JSONObject().put("microphone", service.echoInfo())
+                .put("playback", service.playbackInfo()).put("inputRoute", nativeStats.inputRoute).put("outputRoute", nativeStats.outputRoute));
+        WavRecording recording = service.recording().current();
+        File completed = service.recording().exportableFile();
+        String completedDirection = completed != null && completed.getName().contains("-desktop-") ? "desktop" : "mic";
+        state.put("recording", new JSONObject().put("active", recording != null && recording.isRecording())
+                .put("finished", recording == null || recording.isFinished()).put("canExport", completed != null)
+                .put("direction", recording == null ? completed == null ? "" : completedDirection : recording.direction)
+                .put("bytes", recording == null ? completed == null ? 0 : completed.length() - 44 : recording.bytes())
+                .put("error", recording == null ? "" : recording.error()).put("filename", recording == null ? completed == null ? "" : completed.getName() : recording.file.getName()));
+        return state;
+    }
+    private void publishState() {
+        if (!visible || !pageReady || destroyed) return;
+        try { send(new JSONObject().put("type", "state").put("state", state())); }
+        catch (JSONException | RuntimeException error) { notice = "No se pudo actualizar la interfaz: " + error.getMessage(); }
+    }
+    private void reply(String id, boolean ok, String error, JSONObject data) {
         try {
-            String address = selectedMode.serverAddress(host.getText().toString(), service.directLink().serverAddress);
-            int number = Integer.parseInt(port.getText().toString().trim());
-            String pair = code.getText().toString().trim();
-            if (address.isEmpty() || number < 1024 || number > 65535) throw new IllegalArgumentException("IP o puerto inválido");
-            if (!pair.matches("[0-9a-fA-F]{32}:[0-9a-fA-F]{64}")) throw new IllegalArgumentException("Código de emparejamiento inválido");
-            android.content.SharedPreferences.Editor saved = getPreferences(MODE_PRIVATE).edit()
-                    .putString("port", String.valueOf(number)).putBoolean("echo", echo.isChecked());
-            if (selectedMode == ConnectionMode.LAN) { manualAddress = address; saved.putString("host", address); }
-            saved.apply();
-            Intent intent = new Intent(this, AudioService.class).setAction(AudioService.CONNECT)
-                    .putExtra("host", address).putExtra("port", number).putExtra("code", pair).putExtra("echo", echo.isChecked())
-                    .putExtra("mode", selectedMode.ordinal());
-            startForegroundService(intent); status.setText("Conectando…"); connect.setEnabled(false);
-            requestNotificationPermission();
-        } catch (Exception e) { status.setText(e.getMessage()); }
+            JSONObject response = new JSONObject().put("type", "result").put("id", id).put("ok", ok);
+            if (error != null) response.put("error", error);
+            if (data != null) response.put("data", data);
+            send(response);
+        } catch (JSONException ignored) { }
     }
-
-    private void requestFlags(int flags) {
-        if (service == null || !service.isConnected() || !visible) return;
-        if ((flags & 1) != 0 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            // Listening does not depend on granting microphone access.
-            pendingPermissionFlags = flags;
-            try { service.setFlags(flags & ~1); } catch (Exception e) { status.setText(e.getMessage()); }
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+    private void send(JSONObject message) {
+        if (destroyed || web == null || !pageReady || !WebUiPolicy.isEntry(web.getUrl())) return;
+        // JSONObject serialization is passed as a JSON literal, never interpolated HTML or code from the user.
+        web.evaluateJavascript("window.OscumaHost&&window.OscumaHost.receive(" + message.toString() + ");", null);
+    }
+    private void showLicenses() throws java.io.IOException {
+        String text = readAsset("licenses/AudioShare-NOTICE.txt") + "\n\n" + readAsset("licenses/AudioShare-Apache-2.0.txt")
+                + "\n\n" + readAsset("licenses/ZXing-NOTICE.txt") + "\n\n" + readAsset("licenses/ZXing-Android-Apache-2.0.txt")
+                + "\n\n" + readAsset("licenses/ZXing-Core-LICENSE.txt") + "\n\n" + readAsset("licenses/Concentus-LICENSE.txt")
+                + "\n\n" + readAsset("licenses/QRCode-LICENSE.txt");
+        TextView content = new TextView(this); content.setText(text); content.setTextSize(12); content.setTextIsSelectable(true);
+        int padding = Math.round(16 * getResources().getDisplayMetrics().density); content.setPadding(padding, padding, padding, padding);
+        ScrollView scroll = new ScrollView(this); scroll.addView(content);
+        new AlertDialog.Builder(this).setTitle("Licencias y atribuciones").setView(scroll).setPositiveButton("Cerrar", null).show();
+    }
+    private String readAsset(String path) throws java.io.IOException {
+        try (InputStream input = getAssets().open(path); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096]; for (int count; (count = input.read(buffer)) >= 0;) output.write(buffer, 0, count);
+            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+    private void exportRecording() {
+        File completed = service.recording().exportableFile();
+        if (completed == null || !WavRecording.isCompleteFile(completed))
+            throw new IllegalStateException("Detén la grabación y espera a que se complete antes de guardarla");
+        if (pendingExport != null) throw new IllegalStateException("Ya hay un diálogo para guardar la grabación");
+        pendingExport = completed;
+        try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/wav")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, completed.getName()), EXPORT_RECORDING); }
+        catch (RuntimeException error) { pendingExport = null; throw error; }
+    }
+    private void applyPendingImport() {
+        if (pendingSettingsImport == null || destroyed || !visible || service == null) return;
+        String json = pendingSettingsImport; pendingSettingsImport = null;
+        try { service.applySettings(service.preferences().importCandidate(json)); notice = "Ajustes importados; no se activó ninguna dirección"; }
+        catch (Exception error) { notice = "No se pudieron importar los ajustes: " + error.getMessage(); }
+    }
+    private void saveSettingsFile() throws JSONException {
+        if (pendingSettingsExport != null) throw new IllegalStateException("Ya hay un diálogo para guardar ajustes");
+        pendingSettingsExport = service.preferences().exportJson();
+        try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "OscumaAudio-configuracion.json"), EXPORT_SETTINGS); }
+        catch (RuntimeException error) { pendingSettingsExport = null; throw error; }
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        IntentResult scan = IntentIntegrator.parseActivityResult(request, result, data);
+        if (scan != null) {
+            if (scan.getContents() != null) try {
+                PairingRequest pairing = PairingRequest.parse(scan.getContents());
+                pairingDraft = new JSONObject().put("id", String.valueOf(android.os.SystemClock.elapsedRealtime()))
+                        .put("host", pairing.host).put("port", pairing.port).put("code", pairing.code).put("mode", pairing.mode == null ? scanMode : pairing.mode);
+                notice = "QR leído; revisa los datos y pulsa Conectar. El audio sigue apagado";
+                send(new JSONObject().put("type", "pairing").put("data", pairingDraft));
+            } catch (IllegalArgumentException | JSONException error) { notice = error.getMessage(); }
+            publishState(); return;
+        }
+        Uri document = data == null ? null : data.getData();
+        if (request == EXPORT_SETTINGS) {
+            String json = pendingSettingsExport; pendingSettingsExport = null;
+            if (result != RESULT_OK || document == null || json == null) return;
+            new Thread(() -> {
+                String outcome;
+                try (OutputStream output = getContentResolver().openOutputStream(document, "w")) {
+                    if (output == null) { throw new java.io.IOException("No se pudo abrir el destino"); }
+                    output.write(json.getBytes(StandardCharsets.UTF_8)); outcome = "Ajustes guardados en el archivo elegido";
+                } catch (java.io.IOException | RuntimeException error) { outcome = "No se pudieron guardar los ajustes: " + error.getMessage(); }
+                final String message = outcome;
+                main.post(() -> { notice = message; publishState(); });
+            }, "Oscuma-settings-export").start();
             return;
         }
-        pendingPermissionFlags = -1;
-        try { service.setFlags(flags); }
-        catch (Exception e) { changed(service); status.setText("No se pudo activar: " + e.getMessage()); }
-    }
-
-    @Override public void changed(AudioService source) {
-        if (service != source) return;
-        boolean running = source.isRunning(), ready = source.isConnected();
-        updating = true;
-        if (running || source.keepsDirectLink()) {
-            selectedMode = running ? source.connectionMode() : ConnectionMode.WIFI_DIRECT;
-            transport.setSelection(selectedMode.ordinal());
-            if (running) host.setText(source.address());
+        if (request == IMPORT_SETTINGS) {
+            if (result != RESULT_OK || document == null) return;
+            new Thread(() -> {
+                try (InputStream input = getContentResolver().openInputStream(document); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                    if (input == null) { throw new java.io.IOException("No se pudo abrir el archivo"); }
+                    byte[] buffer = new byte[4096];
+                    for (int count; (count = input.read(buffer)) >= 0;) {
+                        if (output.size() + count > 32768) throw new java.io.IOException("El archivo supera el límite de 32 KiB");
+                        output.write(buffer, 0, count);
+                    }
+                    final String json = new String(output.toByteArray(), StandardCharsets.UTF_8);
+                    main.post(() -> {
+                        if (destroyed) return;
+                        pendingSettingsImport = json;
+                        applyPendingImport();
+                        publishState();
+                    });
+                } catch (java.io.IOException | RuntimeException error) {
+                    main.post(() -> { notice = "No se pudo leer el archivo de ajustes: " + error.getMessage(); publishState(); });
+                }
+            }, "Oscuma-settings-import").start();
+            return;
         }
-        mic.setChecked((source.localFlags() & 1) != 0); receive.setChecked((source.localFlags() & 2) != 0);
-        AudioLevels.Snapshot levels = source.audioLevels();
-        microphoneGain.setProgress(levels.microphonePercent); playbackVolume.setProgress(levels.playbackPercent);
-        AudioSharePlaybackOptions.Snapshot playback = source.playbackOptions();
-        playbackBufferScale.setProgress(playback.bufferScale - 1);
-        playbackLoudness.setProgress(playback.loudnessGainMb / AudioSharePlaybackOptions.LOUDNESS_STEP_MB);
-        if (running) echo.setChecked(source.echoRequested());
-        updating = false;
-        updateLevelLabels();
-        updatePlaybackLabels();
-        microphoneGain.setEnabled(true); playbackVolume.setEnabled(true); resetLevels.setEnabled(true);
-        playbackBufferScale.setEnabled(true); playbackLoudness.setEnabled(true); resetPlaybackOptions.setEnabled(true);
-        host.setEnabled(!running); port.setEnabled(!running); code.setEnabled(!running); echo.setEnabled(!running);
-        mic.setEnabled(ready); receive.setEnabled(ready); both.setEnabled(ready && source.localFlags() != 3);
-        pause.setEnabled(ready && source.localFlags() != 0);
-        connect.setEnabled(true); connect.setText(running ? (ready ? "Desconectar" : "Cancelar") : "Conectar");
-        micStatus.setText("Micrófono: " + direction(source, 1));
-        audioStatus.setText("Audio del PC: " + direction(source, 2));
-        status.setText(source.message());
-        if (!source.echoInfo().isEmpty()) echoStatus.setText(source.echoInfo());
-        playbackTuningStatus.setText((source.activeFlags() & Protocol.DESKTOP_FLAG) == 0
-                ? "Los ajustes se aplicarán al activar la recepción."
-                : source.playbackInfo().isEmpty() ? "Preparando la reproducción…" : source.playbackInfo());
-        if (!running) pendingPermissionFlags = -1;
-        renderTransport();
+        if (request != EXPORT_RECORDING) return;
+        File source = pendingExport; pendingExport = null;
+        Uri target = data == null ? null : data.getData();
+        if (result != RESULT_OK || target == null || source == null) return;
+        new Thread(() -> {
+            String outcome;
+            try (InputStream input = new FileInputStream(source); OutputStream output = getContentResolver().openOutputStream(target, "w")) {
+                if (output == null) { throw new java.io.IOException("No se pudo abrir el destino"); }
+                byte[] buffer = new byte[65536]; for (int count; (count = input.read(buffer)) >= 0;) output.write(buffer, 0, count);
+                outcome = "Grabación guardada";
+            } catch (java.io.IOException | RuntimeException error) { outcome = "No se pudo guardar la grabación: " + error.getMessage(); }
+            final String message = outcome;
+            main.post(() -> { notice = message; if (!destroyed) Toast.makeText(this, message, Toast.LENGTH_LONG).show(); publishState(); });
+        }, "Oscuma-WAV-export").start();
     }
-
-    private String direction(AudioService source, int flag) {
-        if ((source.localFlags() & flag) == 0) return "apagado";
-        return (source.activeFlags() & flag) != 0 ? "activo" : "habilitado · esperando permiso en Windows";
-    }
-    private void renderDisconnected() {
-        if (connect == null) return;
-        updating = true; mic.setChecked(false); receive.setChecked(false); updating = false;
-        mic.setEnabled(false); receive.setEnabled(false); both.setEnabled(false); pause.setEnabled(false); connect.setEnabled(service != null);
-        microphoneGain.setEnabled(service != null); playbackVolume.setEnabled(service != null); resetLevels.setEnabled(service != null);
-        playbackBufferScale.setEnabled(service != null); playbackLoudness.setEnabled(service != null);
-        resetPlaybackOptions.setEnabled(service != null);
-        playbackTuningStatus.setText("Los ajustes se aplicarán al activar la recepción.");
-        host.setEnabled(true); port.setEnabled(true); code.setEnabled(true); echo.setEnabled(true);
-        connect.setText("Conectar"); status.setText("Desconectado");
-        renderTransport();
-    }
-
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (!visible || service == null) return;
         if (request == DIRECT_PERMISSION) {
-            if (!visible || service == null || selectedMode != ConnectionMode.WIFI_DIRECT) return;
             if (checkSelfPermission(WifiDirectLink.runtimePermission()) == PackageManager.PERMISSION_GRANTED) discoverDirect();
-            else directStatus.setText("Sin permiso para descubrir Wi-Fi Direct; puedes usar red local o USB");
-            return;
+            else notice = "Sin permiso para Wi-Fi Direct; puedes usar red local o USB";
+        } else if (request == MIC_PERMISSION) {
+            int requested = pendingPermission.consume(service, service.consentRevision(), service.isConnected());
+            if (requested >= 0) {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    try { requestFlags(requested); } catch (RuntimeException error) { notice = error.getMessage(); }
+                } else notice = "Micrófono sin permiso; puedes seguir escuchando el audio del PC";
+            }
         }
-        if (request != MIC_PERMISSION) return;
-        int requested = pendingPermissionFlags; pendingPermissionFlags = -1;
-        if (service == null || !service.isConnected() || !visible || requested < 0) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) requestFlags(requested);
-        else { changed(service); status.setText("Micrófono sin permiso; puedes seguir escuchando el audio del PC"); }
+        publishState();
     }
     @Override protected void onStart() {
         super.onStart(); visible = true;
         bound = bindService(new Intent(this, AudioService.class), binding, BIND_AUTO_CREATE);
+        main.post(poll);
     }
     @Override protected void onStop() {
-        visible = false; pendingPermissionFlags = -1;
+        visible = false; pendingPermission.clear(); main.removeCallbacks(poll);
         if (service != null) { service.observe(null); service.pauseDirectDiscovery(); }
         service = null;
         if (bound) { unbindService(binding); bound = false; }
         super.onStop();
     }
-    @Override protected void onSaveInstanceState(Bundle state) {
-        state.putInt("connectionMode", selectedMode.ordinal());
-        state.putInt("selectedPage", selectedPage);
-        super.onSaveInstanceState(state);
+    @Override protected void onSaveInstanceState(Bundle saved) {
+        saved.putString("scanMode", scanMode); // Pairing codes deliberately are not saved.
+        // Android can recreate the Activity while its system document picker is
+        // open. Retain only the already-authorized export, never an arbitrary path
+        // or a pairing secret, so the returned destination is still honored.
+        if (pendingExport != null) saved.putString("recordingExport", pendingExport.getName());
+        if (pendingSettingsExport != null) saved.putString("settingsExport", pendingSettingsExport);
+        super.onSaveInstanceState(saved);
+    }
+    @Override protected void onDestroy() {
+        destroyed = true; main.removeCallbacks(poll);
+        if (web != null) { web.removeJavascriptInterface("OscumaNative"); web.stopLoading(); web.destroy(); web = null; }
+        super.onDestroy();
     }
 }

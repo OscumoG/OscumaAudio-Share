@@ -12,10 +12,88 @@ internal static class DuplexIntegration
     public static async Task Run(string classes)
     {
         await RunDuplex(classes);
+        await RunTelemetry(classes);
+        await RunOpus(classes);
         await RejectPair(classes, false);
         await RejectPair(classes, true);
+        await RejectPair(classes, false, true);
+        await RejectPair(classes, true, true);
+        await RejectUnnegotiatedOpus(classes);
         await StopFromServer(classes);
         await StalledNetworkWriter();
+    }
+
+    private static async Task RunOpus(string classes)
+    {
+        var audio = new SyntheticAudio(lossy: true);
+        AudioQualitySettings quality = new() { Codec = "opus", BitrateKbps = 128 };
+        var server = new ServerSession(0, audio, _ => { }, System.Net.IPAddress.Loopback, () => Volatile.Read(ref quality));
+        var task = server.RunAsync(); await using var peer = await JavaPeer.Start(classes);
+        try
+        {
+            await Check.Eventually(() => server.ListeningPort > 0, "Opus listen");
+            await peer.Command("QUALITY opus", "OK");
+            await peer.Connect(server.ListeningPort, server.EnhancedPairCode);
+            await Check.Eventually(() => server.OpusNegotiated, "Opus T2 capabilities");
+            Check.That(audio.Opened == 0, "Opus negotiation opened audio");
+            server.SetFlags(3); await peer.Flags(3); await Active(server, peer, 3); await BothProgress(audio, peer);
+            await Check.Eventually(() => server.Statistics.MicRmsDbfs > -30, "Opus microphone decoded actual signal");
+            await peer.Command("SIGNAL", "NONZERO"); await peer.Command("ACTIVE_QUALITY", "opus");
+            Check.That(server.ActiveDesktopQuality?.Codec == "opus", "Selected Opus not active");
+
+            await peer.Command("STALL_PLAY 1", "OK"); long mic = audio.MicBytes;
+            await Check.Eventually(() => audio.MicBytes > mic + 20000, "Opus mic continues during stalled output");
+            await peer.Command("QUEUE_OVERFLOW", "DROPPED");
+            await peer.Flags(1); await Active(server, peer, 1);
+            await Check.Eventually(() => audio.CaptureActive == 0, "Opus desktop capture release");
+            await OnlyMicProgress(audio, peer); await peer.Command("STALL_PLAY 0", "OK");
+            await peer.Flags(3); await Active(server, peer, 3); await BothProgress(audio, peer);
+            await peer.Flags(2); await Active(server, peer, 2); await OnlyDesktopProgress(audio, peer);
+            await peer.Flags(3); await Active(server, peer, 3); await BothProgress(audio, peer);
+
+            // Source quality changes must not splice compressed streams while
+            // capture remains active. The next activation latches the selection.
+            Volatile.Write(ref quality, new AudioQualitySettings());
+            await peer.Command("QUALITY pcm", "OK");
+            Check.That(server.ActiveDesktopQuality?.Codec == "opus", "Quality update changed active codec mid-frame");
+            await peer.Command("ACTIVE_QUALITY", "opus");
+            server.SetFlags(1); await Active(server, peer, 1);
+            server.SetFlags(3); await Active(server, peer, 3); await BothProgress(audio, peer);
+            Check.That(server.ActiveDesktopQuality?.Codec == "pcm", "PC PCM selection not applied after reactivation");
+            await peer.Flags(2); await Active(server, peer, 2); await peer.Flags(3); await Active(server, peer, 3); await BothProgress(audio, peer);
+            await peer.Command("ACTIVE_QUALITY", "pcm");
+            Check.That(audio.Invalid == 0 && (await peer.Stats()).Invalid == 0, "Codec switch damaged native PCM routing");
+            server.Stop(); await ObserveStopped(task); Check.That(audio.Active == 0, "Opus audio leaked on stop");
+        }
+        finally { server.Stop(); await ObserveStopped(task); }
+        Console.WriteLine("PASS C#↔Java Opus duplex over TLS, actual decoded signal, bounded stalled playback, independent toggles and next-activation PCM switching");
+    }
+
+    private static async Task RunTelemetry(string classes)
+    {
+        var audio = new SyntheticAudio();
+        var server = new ServerSession(0, audio, _ => { }, System.Net.IPAddress.Loopback);
+        var task = server.RunAsync();
+        await using var peer = await JavaPeer.Start(classes);
+        try
+        {
+            await Check.Eventually(() => server.ListeningPort > 0, "telemetry listen");
+            await peer.Connect(server.ListeningPort, server.EnhancedPairCode);
+            await Check.Eventually(() => server.IsConnected && server.Statistics.RttMs.HasValue, "negotiated TLS ping/pong");
+            Check.That(server.Statistics.RttMs is >= 0 and < 3000, "RTT outside actual probe deadline");
+            Check.That(audio.Opened == 0 && (await peer.Stats()).MicOpened == 0, "Telemetry opened audio without consent");
+            Check.That(server.Statistics.MicPeakDbfs == -96 && server.Statistics.DesktopPeakDbfs == -96, "Idle meters not silent");
+            server.SetFlags(3); await peer.Flags(3); await Active(server, peer, 3); await BothProgress(audio, peer);
+            var measured = server.Statistics;
+            Check.That(measured.TxBytes > 100 && measured.RxBytes > 100 && measured.MicPeakDbfs > -96 && measured.DesktopPeakDbfs > -96,
+                "Transport counters or PCM meters not measured");
+            string pair = server.PairCode;
+            server.Stop(); await ObserveStopped(task);
+            Check.That(server.PairCode == pair && server.EnhancedPairCode == pair + ":T2", "Final UI poll cannot read pairing code after certificate disposal");
+            Check.That(!server.IsConnected && audio.Active == 0, "Telemetry shutdown retained connected state/audio");
+        }
+        finally { server.Stop(); await ObserveStopped(task); }
+        Console.WriteLine("PASS negotiated TLS telemetry, genuine RTT/PCM meters, no idle audio, legacy compatibility retained");
     }
 
     private static async Task RunDuplex(string classes)
@@ -114,7 +192,7 @@ internal static class DuplexIntegration
         finally { server.Stop(); await ObserveStopped(task); }
     }
 
-    private static async Task RejectPair(string classes, bool wrongFingerprint)
+    private static async Task RejectPair(string classes, bool wrongFingerprint, bool enhanced = false)
     {
         var audio = new SyntheticAudio();
         var server = new ServerSession(0, audio, _ => { });
@@ -123,7 +201,7 @@ internal static class DuplexIntegration
         try
         {
             await Check.Eventually(() => server.ListeningPort > 0, "rejection test listen");
-            char[] bad = server.PairCode.ToCharArray();
+            char[] bad = (enhanced ? server.EnhancedPairCode : server.PairCode).ToCharArray();
             int at = wrongFingerprint ? 33 : 0;
             bad[at] = bad[at] == '0' ? '1' : '0';
             await peer.Connect(server.ListeningPort, new string(bad));
@@ -134,7 +212,29 @@ internal static class DuplexIntegration
             await ObserveStopped(task);
         }
         finally { server.Stop(); await ObserveStopped(task); }
-        Console.WriteLine("PASS rejected incorrect " + (wrongFingerprint ? "certificate fingerprint" : "pairing secret"));
+        Console.WriteLine("PASS rejected incorrect " + (wrongFingerprint ? "certificate fingerprint" : "pairing secret") + (enhanced ? " with T2 negotiation" : ""));
+    }
+
+    private static async Task RejectUnnegotiatedOpus(string classes)
+    {
+        var audio = new SyntheticAudio();
+        var server = new ServerSession(0, audio, _ => { }, System.Net.IPAddress.Loopback, () => new() { Codec = "opus" });
+        var task = server.RunAsync(); await using var peer = await JavaPeer.Start(classes);
+        try
+        {
+            await Check.Eventually(() => server.ListeningPort > 0, "legacy codec rejection listen");
+            await peer.Connect(server.ListeningPort, server.PairCode);
+            await Check.Eventually(() => server.IsConnected, "legacy codec rejection connected");
+            bool rejected = false; try { server.SetFlags(2); } catch (InvalidOperationException) { rejected = true; }
+            Check.That(rejected && server.State.Local == 0 && audio.Opened == 0, "Unnegotiated Opus opened audio");
+            server.SetFlags(0);
+            await peer.Command("QUALITY opus", "OK");
+            await peer.Command("TRY_FLAGS 1", "REJECTED");
+            await peer.Flags(0);
+            Check.That((await peer.Stats()).MicOpened == 0, "Unnegotiated Android Opus opened audio");
+        }
+        finally { server.Stop(); await ObserveStopped(task); }
+        Console.WriteLine("PASS unnegotiated Opus rejected before activation while pause remains available");
     }
 
     private static async Task StopFromServer(string classes)
@@ -255,7 +355,7 @@ internal static class DuplexIntegration
     }
 }
 
-internal sealed class SyntheticAudio(bool fastCapture = false) : IAudioBackend
+internal sealed class SyntheticAudio(bool fastCapture = false, bool lossy = false) : IAudioBackend
 {
     private int captureOpened, captureClosed, playOpened, playClosed, invalid;
     private long micBytes, produced;
@@ -278,7 +378,15 @@ internal sealed class SyntheticAudio(bool fastCapture = false) : IAudioBackend
         {
             byte[] pcm = new byte[fast ? 3840 : 1920];
             for (int i = 0; i < pcm.Length; i += 4)
-            { pcm[i] = 0x21; pcm[i + 1] = 0x43; pcm[i + 2] = 0x65; pcm[i + 3] = 0x07; }
+            {
+                if (owner.IsLossy)
+                {
+                    short left = (short)Math.Round(10000 * Math.Sin(i / 4 * 2 * Math.PI * 1000 / 48000));
+                    short right = (short)Math.Round(5000 * Math.Sin(i / 4 * 2 * Math.PI * 2000 / 48000));
+                    pcm[i] = (byte)left; pcm[i + 1] = (byte)(left >> 8); pcm[i + 2] = (byte)right; pcm[i + 3] = (byte)(right >> 8);
+                }
+                else { pcm[i] = 0x21; pcm[i + 1] = 0x43; pcm[i + 2] = 0x65; pcm[i + 3] = 0x07; }
+            }
             Interlocked.Increment(ref owner.produced); data(pcm);
         }, null, 0, fast ? 1 : 10);
         public void Dispose()
@@ -293,13 +401,14 @@ internal sealed class SyntheticAudio(bool fastCapture = false) : IAudioBackend
         public void Write(byte[] pcm)
         {
             if (disposed != 0) throw new IOException("Playback used after disposal");
-            for (int i = 0; i < pcm.Length; i += 2)
+            if (!owner.IsLossy) for (int i = 0; i < pcm.Length; i += 2)
                 if (pcm[i] != 0x34 || pcm[i + 1] != 0x12) { Interlocked.Increment(ref owner.invalid); break; }
             Interlocked.Add(ref owner.micBytes, pcm.Length);
         }
         public void Dispose()
         { if (Interlocked.Exchange(ref disposed, 1) == 0) Interlocked.Increment(ref owner.playClosed); }
     }
+    private bool IsLossy => lossy;
 }
 
 internal readonly record struct PeerStats(bool Connected, bool Ended, int Effective, int MicOpened, int MicClosed,

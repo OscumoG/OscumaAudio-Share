@@ -1,14 +1,19 @@
 # OscumaAudio Share
 
-**Windows y Android v0.1.0-alpha.8 · interfaz renovada · audio en ambas direcciones**
+**Windows y Android v0.1.0-alpha.9 · interfaz web local · PCM/Opus · audio en ambas direcciones**
 
-La interfaz se divide en **Conexión**, **Audio** y **Ajustes**, con estado de sesión visible en todas las secciones. Prepara la conexión y empareja desde Conexión, activa o pausa ambas direcciones y ajusta sus niveles desde Audio, y configura dispositivos (Windows) o búfer, realce y eco (Android) desde Ajustes. En Windows el botón de inicio/detención permanece en la cabecera. El protocolo y las rutas de audio de alpha.7 no cambian.
+Una interfaz **HTML, CSS y JavaScript compartida**, empaquetada dentro de las dos aplicaciones: panel principal, dispositivos, procesamiento, conexión, perfiles, estadísticas y preferencias. Diseño adaptable, tema oscuro/claro/sistema, cuatro acentos, tamaño de texto y navegación por teclado. El audio y los permisos siguen en el motor nativo C#/Java; no se carga un sitio externo. [Guía de ajustes y uso](docs/settings.md).
+
+![Panel compartido de OscumaAudio Share](docs/images/alpha9-panel-windows.png)
+
+Vista de los archivos reales del panel, renderizados en un navegador de pruebas
+sin una sesión de audio. [Vista para teléfono](docs/images/alpha9-panel-android.png).
 
 Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, puedes elegir un **cable o mezclador virtual ya instalado**. El proyecto también conserva su entrada propia **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 
 **Estado de esta alpha:** incorpora código de [Audio Share, de mkckr0](https://github.com/mkckr0/audio-share), fijado en v0.3.4 y adaptado a C# y Java. La captura del dispositivo Windows usa su ciclo WASAPI y negociación de formato; Android incorpora su reproductor con búfer y realce configurables. Se conservan los avisos de autoría y Apache 2.0. [Qué código se reutilizó y cómo se conecta](docs/audio-share-integration.md).
 
-Se mantienen el micrófono y audio PC simultáneos, TLS y el protocolo OAS1. **El APK alpha.7 añade los controles de reproducción nuevos**; el APK alpha.5 sigue siendo compatible con la sesión básica. Los clientes originales de Audio Share usan otro protocolo y no son intercambiables con OscumaAudio Share. El destino del micrófono puede seguir siendo un cable virtual existente; el controlador propio continúa pendiente de firma de distribución y validación física.
+Micrófono y audio del PC pueden funcionar simultáneamente en **PCM u Opus**, con calidad por dirección y procesamiento en la fuente. OAS1 sobre TLS incorpora extensiones negociadas para Opus y RTT; el código ampliado termina en `:T2`. Para un APK anterior utiliza el código compatible de PCM. Los clientes originales de Audio Share usan otro protocolo y no son intercambiables con OscumaAudio Share. El destino de voz puede seguir siendo un cable virtual existente; el controlador propio continúa pendiente de firma de distribución y validación física.
 
 Conserva Wi-Fi Direct nativo y preparación de USB mediante ADB desde la interfaz. Wi-Fi Direct es experimental hasta completar pruebas con adaptadores y teléfonos reales. USB mediante ADB requiere Android Platform-Tools instalado por separado, depuración USB y autorización del teléfono; no es un protocolo USB Accessory nativo. [Pruebas y límites](docs/testing.md).
 
@@ -25,6 +30,15 @@ El modo existente utiliza el extremo de reproducción del cable únicamente para
 
 ## Qué incluye
 
+- Panel web local en WebView2 (Windows) y WebView (Android), sin CDN ni servicios externos. Windows conserva una interfaz nativa básica si falta WebView2 Runtime.
+- PCM u Opus por fuente: bitrate, complejidad, ancho de banda de audio y bloques de 10/20 ms; motor interno PCM16/48 kHz.
+- DSP en vivo: EQ de diez bandas, ganancia, paso alto, puerta, compresor, limitador, AGC y balance/amplitud estéreo en Windows.
+- Perfiles equilibrado, voz, juegos y música; JSON validado para importar y exportar preferencias sin secretos ni permisos de captura.
+- QR generado localmente en Windows y escáner nativo explícito en Android. El escaneo rellena los datos y deja los canales apagados.
+- Selección de entrada/salida/fuente en Android, AEC/NS/AGC del dispositivo y búfer adaptativo basado en vaciados de AudioTrack.
+- Captura por aplicación en Windows compatible y grabación local WAV de canales autorizados.
+- Estadísticas reales de pico/RMS, RTT, variación de llegada, tráfico y colas. No se presentan como latencia audible ni pérdida de paquetes.
+- Bandeja, inicio con Windows, atajos globales y mantener para hablar opcionales; cierre de sesiones inactivas.
 - Aplicación Windows x64 en C#/.NET 8, con objetivo Windows 10 2004 (build 19041) o posterior, y APK Android nativo desde Android 8.0 (API 26).
 - Destino de voz seleccionable: **Entrada propia OscumaAudio** o **Dispositivo existente (cable / mezclador virtual)**. Este último muestra todas las salidas activas, sin depender de una marca o un nombre concreto.
 - Selector de red local/USB compartido, Wi-Fi Direct o USB mediante ADB. Preparar el enlace conserva el audio apagado.
@@ -42,10 +56,10 @@ El modo existente utiliza el extremo de reproducción del cable únicamente para
 
 ## Empezar con el audio del PC
 
-1. Conecta ambos dispositivos a la misma red local. En Windows elige **Red local / USB compartido**, deja **Escucharme en el PC** apagado y selecciona la salida que deseas capturar, o la captura de todas las aplicaciones si está disponible.
-2. Pulsa **Iniciar servidor** y copia el código de emparejamiento.
-3. En Android elige **Red local / IP manual** e introduce la IP del PC que muestra Windows para esa red, el puerto (49821 por defecto) y el código.
-4. Conecta Android y activa solo **audio del PC** en ambos extremos. No hace falta instalar el micrófono propio ni conceder permiso de micrófono para esta dirección.
+1. Conecta ambos dispositivos a la misma red. En **Conexión**, elige **Red local**. Este modo también sirve para una red compartida por USB. En **Dispositivos** de Windows, selecciona la salida que deseas capturar o todas las aplicaciones si está disponible; deja apagado el monitor de voz.
+2. Pulsa **Iniciar servidor** y, en **Conexión**, abre **Mostrar QR** o copia el código de emparejamiento.
+3. En Android, abre **Conexión → Escanear QR** o introduce la dirección del PC, el puerto (49821 por defecto) y el código. Comprueba los datos y pulsa **Conectar al PC**.
+4. Activa **Audio del PC** en ambos extremos. No hace falta instalar el micrófono propio ni conceder permiso de micrófono para esta dirección.
 
 Para conectar sin una red compartida o mediante cable, sigue la [guía de conexiones](docs/connections.md). Los controles de audio funcionan igual en las tres rutas.
 
@@ -54,7 +68,7 @@ Para conectar sin una red compartida o mediante cable, sigue la [guía de conexi
 1. Con tu cable o mezclador virtual ya instalado, pulsa **Actualizar dispositivos** en Windows y elige **Dispositivo existente (cable / mezclador virtual)**.
 2. Selecciona el extremo de **reproducción** al que se enviará la voz. Con VB-CABLE, es **CABLE Input**. La lista empieza sin destino elegido; no se seleccionan automáticamente los altavoces predeterminados.
 3. En Discord, el juego u otra aplicación, selecciona el extremo de **grabación** del mismo cable. Con VB-CABLE, es **CABLE Output**. Mantén la salida habitual de Windows en tus altavoces o auriculares para capturar el audio PC.
-4. Conecta Android, activa el micrófono en ambos extremos y autorízalo en el teléfono. Para escuchar también el PC, pulsa **Activar ambos** en Windows y **Activar micrófono + audio del PC** en Android.
+4. Conecta Android, activa el micrófono en ambos extremos y autorízalo en el teléfono. Para escuchar también el PC, pulsa **Activar ambos** en las dos aplicaciones.
 
 El dispositivo se elige explícitamente. Si deja de estar disponible, revisa o vuelve a seleccionar el destino; la app no envía la voz a otra salida por su cuenta. Elegir unos altavoces físicos solo reproduce la voz: no los convierte en una entrada de micrófono. Un dispositivo que únicamente expone captura necesita una integración específica; no se promete inyección directa en cualquier driver, incluido WO Mic. [Guía de destinos y ejemplo de Voicemeeter](docs/microphone.md).
 
@@ -112,11 +126,11 @@ La [guía de conexiones](docs/connections.md) explica los permisos, el cierre de
 
 ## Instalar la aplicación Windows
 
-Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.7.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado.
+Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.9.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado. El panel web requiere Microsoft Edge WebView2 Runtime; si falta, se abre la interfaz nativa básica con una explicación. El runtime WebView2 no está incluido en este instalador.
 
 Puedes desinstalarla desde las aplicaciones instaladas de Windows o con `Uninstall.exe` dentro de su carpeta. Se conservan tus preferencias y los archivos adicionales que hayas colocado allí. Para reinstalar, cierra primero OscumaAudio y utiliza la misma ubicación; para una instalación nueva, elige una carpeta vacía llamada `OscumaAudioShare`.
 
-Es un instalador de desarrollo **sin firma digital de distribución**. No incluye ni instala controladores de micrófono, ADB o cables virtuales. La opción **Dispositivo existente** utiliza el cable o mezclador que ya tengas instalado. El APK alpha.5 sigue siendo compatible. También se conserva la distribución portátil ZIP.
+Es un instalador de desarrollo **sin firma digital de distribución**. No incluye ni instala controladores de micrófono, ADB o cables virtuales. La opción **Dispositivo existente** utiliza el cable o mezclador que ya tengas instalado. Un APK anterior conserva la compatibilidad de transporte mediante el código PCM compatible; Opus y el panel nuevo requieren alpha.9 en ambos dispositivos. También se conserva la distribución portátil ZIP.
 
 La [guía del instalador](installer/windows/README.md) explica su compilación y las comprobaciones en Windows.
 
@@ -144,14 +158,14 @@ JDK 17, Gradle 8.9 y Android SDK 35:
 gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
 ```
 
-APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.7**. Incluye las licencias de Audio Share en `assets/licenses/` y los ajustes nuevos de reproducción. Usa firma de depuración; no es una distribución para tiendas. `targetSdk` es 34 y `compileSdk` es 35.
+APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.9** (versionCode 9). Incluye el panel local en `assets/ui/` y las licencias en `assets/licenses/`. Usa firma de depuración; no es una distribución para tiendas. Los entornos de desarrollo y los trabajos de CI pueden utilizar certificados distintos: Android solo permite actualizar una instalación con una firma compatible. Si rechaza el APK por ese motivo, exporta los ajustes disponibles antes de desinstalar la versión anterior. `targetSdk` es 34 y `compileSdk` es 35.
 
 ### Pruebas y CI
 
-Consulta [las pruebas y sus límites](docs/testing.md). GitHub Actions construye Windows x64 y el APK de desarrollo y ejecuta las sesiones reales C#/Java con audio sintético. Un workflow separado prepara y compila el controlador WDK sin instalarlo ni firmarlo para distribución.
+Consulta [las pruebas y sus límites](docs/testing.md). GitHub Actions comprueba el panel compartido con un navegador, construye Windows x64 y el APK de desarrollo y ejecuta las sesiones reales C#/Java con audio sintético, PCM y Opus. El instalador se prueba en Windows antes de publicar su artefacto. Un workflow separado prepara y compila el controlador WDK sin instalarlo ni firmarlo para distribución.
 
 ## Recorrido por el código y pendientes
 
-Lee [las conexiones](docs/connections.md), [la arquitectura](docs/architecture.md), [el protocolo de red](docs/protocol.md) y [el registro de cambios](CHANGELOG.md).
+Lee [los ajustes](docs/settings.md), [la calidad/DSP](docs/core-audio-settings.md), [las conexiones](docs/connections.md), [la arquitectura](docs/architecture.md), [el protocolo de red](docs/protocol.md) y [el registro de cambios](CHANGELOG.md).
 
-Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles y de Wi-Fi Direct/USB en hardware; USB Accessory nativo sin depuración; Opus, sincronización de relojes y DSP avanzado; perfiles/configuración extensa; firma de la distribución Windows y Linux. El controlador mantiene la versión 0.1.0.4 y ABI 1. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.
+Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles y de Wi-Fi Direct/USB en hardware; USB Accessory nativo sin depuración; FLAC, formatos internos de 24/32 bits o 96 kHz, UDP, sincronización de relojes, RNNoise, HRTF, múltiples teléfonos y reconexión/descubrimiento LAN; firma de la distribución Windows y Linux. El controlador mantiene la versión 0.1.0.4 y ABI 1. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.

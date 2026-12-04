@@ -28,6 +28,11 @@ REQUIRED_FILES = {
     "docs/licenses/NSIS-LICENSE.txt",
     "docs/licenses/AudioShare-Apache-2.0.txt", "docs/licenses/AudioShare-NOTICE.txt",
     "docs/licenses/NAudio-WDL-LICENSE.txt",
+    "docs/licenses/Concentus-LICENSE.txt", "docs/licenses/QRCode-LICENSE.txt",
+    "docs/licenses/WebView2-LICENSE.txt", "docs/licenses/WebView2-NOTICE.txt",
+    "ui/index.html", "ui/styles.css", "ui/app.js", "ui/vendor/qrcode.js",
+    "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
+    "Concentus.dll",
 }
 DEVICE_NAME = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
 

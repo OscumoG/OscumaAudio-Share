@@ -14,7 +14,7 @@ internal static class Program
     }
 }
 
-internal sealed class MainWindow : Form
+internal sealed partial class MainWindow : Form
 {
     private sealed record Endpoint(string Name, string Id) { public override string ToString() => Name; }
     private readonly ComboBox capture = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
@@ -50,7 +50,7 @@ internal sealed class MainWindow : Form
     private MicrophoneProbeResult microphone = new(false, false, "Comprobando entrada de micrófono…", null);
     private ServerSession? session;
     private AudioRoutingOptions? sessionRouting;
-    private bool updating, probing, installing, closing, stopping, starting, preferencesDirty, initializing = true;
+    private bool updating, probing, installing, closing, shutdownComplete, stopping, starting, preferencesDirty, initializing = true;
     private string? disconnectReason;
     private string? wantedExistingDeviceId;
     private long sessionGeneration;
@@ -64,7 +64,7 @@ internal sealed class MainWindow : Form
         port.Value = preferences.Port;
         connection = new ConnectionPanel(() => (int)port.Value);
         desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
-        Text = "OscumaAudio Share · v0.1.0-alpha.8";
+        Text = "OscumaAudio Share · v0.1.0-alpha.9";
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(790, 720);
         MinimumSize = new Size(520, 460);
@@ -85,7 +85,7 @@ internal sealed class MainWindow : Form
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var brand = InterfaceStyle.Stack();
         brand.Controls.Add(InterfaceStyle.Heading("OscumaAudio Share", 17));
-        brand.Controls.Add(InterfaceStyle.Note("Windows  ·  v0.1.0-alpha.8"));
+        brand.Controls.Add(InterfaceStyle.Note("Windows  ·  v0.1.0-alpha.9"));
         header.Controls.Add(brand, 0, 0);
         start.Anchor = AnchorStyles.Right;
         header.Controls.Add(start, 1, 0);
@@ -187,7 +187,12 @@ internal sealed class MainWindow : Form
             wantedExistingDeviceId = SelectedExistingDeviceId;
             RoutingChanged();
         };
-        excludeSelf.CheckedChanged += (_, _) => RoutingChanged();
+        excludeSelf.CheckedChanged += (_, _) =>
+        {
+            if (!updating && studioInitialized)
+                studio = studio with { CaptureScope = excludeSelf.Checked ? "system" : "endpoint" };
+            RoutingChanged();
+        };
         port.ValueChanged += (_, _) => { ScheduleSave(); connection.PortChanged(); };
         connection.Changed += () => { if (!closing) UpdateRouting(); };
         connection.LinkLost += () =>
@@ -211,16 +216,21 @@ internal sealed class MainWindow : Form
         copy.Click += (_, _) => { try { if (pairing.Text.Length > 0) Clipboard.SetText(pairing.Text); } catch (Exception e) { state.Text = e.Message; } };
         FormClosing += async (_, e) =>
         {
-            if (closing) return;
+            if (closing) { e.Cancel = !shutdownComplete; return; }
             e.Cancel = true;
             session?.Stop(); saveTimer.Stop(); RememberOptions(); closing = true; Enabled = false;
-            try { await connection.CloseAsync(); }
-            finally { Close(); }
+            try
+            {
+                if (recording != null) await recording.StopAsync();
+                await connection.CloseAsync();
+            }
+            finally { shutdownComplete = true; Close(); }
         };
         FormClosed += (_, _) => saveTimer.Dispose();
         Shown += async (_, _) => await ProbeMicrophone();
         LevelsChanged(); initializing = false; UpdateRouting();
         if (preferenceProblem != null) state.Text = preferenceProblem;
+        InitializeStudio(layout);
     }
     private void LoadDevices()
     {
@@ -295,7 +305,12 @@ internal sealed class MainWindow : Form
             ExcludeOwnAudio = excludeSelf.Checked,
             DesktopPercent = levels.DesktopPercent, MonitorPercent = levels.MonitorPercent
         };
-        try { preferencesFile.Save(preferences); preferencesDirty = false; }
+        try
+        {
+            preferencesFile.Save(preferences);
+            if (studioInitialized) studioFile.Save(CurrentStudio());
+            preferencesDirty = false;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { state.Text = "Los ajustes se aplicaron, pero no se pudieron guardar: " + e.Message; }
     }
@@ -306,7 +321,9 @@ internal sealed class MainWindow : Form
         (capture.SelectedItem as Endpoint)?.Id, excludeSelf.Checked,
         microphone.Compatible ? microphone.DevicePath : null,
         monitor.Checked, (monitorDevice.SelectedItem as Endpoint)?.Id,
-        SelectedMicrophoneMode, SelectedExistingDeviceId);
+        SelectedMicrophoneMode, SelectedExistingDeviceId,
+        selectedApplication?.ProcessId, selectedApplication?.StartTicks,
+        studioInitialized && studio.CaptureScope == "application");
     private int Flags => (mic.Checked ? 1 : 0) | (send.Checked ? 2 : 0);
     private void UpdateRouting()
     {
@@ -359,6 +376,8 @@ internal sealed class MainWindow : Form
             try { routing.ValidateFlags(3); }
             catch (InvalidOperationException e) { route.Text += "\n" + e.Message; }
         }
+        if (routing.CaptureApplication)
+            route.Text += "\nAudio del PC: " + (selectedApplication?.Name ?? "selecciona una aplicación abierta en la interfaz web") + ".";
         // Al cambiar opciones en reposo, nunca conservar una autorización incompatible.
         if (session == null && !updating)
         {
@@ -380,20 +399,34 @@ internal sealed class MainWindow : Form
     }
     private bool TryValidate(int flags)
     {
-        try { Routing.ValidateFlags(flags); return true; }
+        try
+        {
+            StudioControlPolicy.ValidateFlags(flags, studioInitialized && studio.PushToTalk, wasTalkHeld);
+            Routing.ValidateFlags(flags);
+            return true;
+        }
         catch (Exception e) { state.Text = e.Message; return false; }
     }
     private void ApplyFlags(CheckBox changed)
     {
         if (updating) return;
         if (!TryValidate(Flags)) { updating = true; changed.Checked = false; updating = false; }
-        session?.SetFlags(Flags);
+        try { session?.SetFlags(Flags); }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            int retained = session?.State.Local ?? 0;
+            updating = true; mic.Checked = (retained & 1) != 0; send.Checked = (retained & 2) != 0; updating = false;
+            state.Text = e.Message; studioProblem = e.Message;
+        }
     }
-    private void SetFlags(int flags)
+    private bool SetFlags(int flags)
     {
-        if (!TryValidate(flags)) return;
+        if (!TryValidate(flags)) return false;
+        try { session?.SetFlags(flags); }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        { state.Text = e.Message; studioProblem = e.Message; return false; }
         updating = true; mic.Checked = (flags & 1) != 0; send.Checked = (flags & 2) != 0; updating = false;
-        session?.SetFlags(flags);
+        return true;
     }
     private void Report(long generation, string message)
     {
@@ -414,10 +447,11 @@ internal sealed class MainWindow : Form
         var routing = Routing;
         ServerSession current;
         long generation = ++sessionGeneration;
-        try { current = new ServerSession((int)port.Value, new WindowsAudioBackend(routing, levels), message => Report(generation, message), address); }
+        try { current = new ServerSession((int)port.Value, CreateStudioAudioBackend(routing), message => Report(generation, message), address,
+            () => Volatile.Read(ref desktopQuality)); }
         catch (Exception e) { state.Text = e.Message; return; }
         stopping = false; disconnectReason = null; sessionRouting = routing; session = current; current.SetFlags(Flags);
-        pairing.Text = current.PairCode; copy.Enabled = true; port.Enabled = false;
+        pairing.Text = current.EnhancedPairCode; copy.Enabled = true; port.Enabled = false;
         start.Text = "Detener y desconectar"; UpdateRouting();
         string finalMessage;
         try { await Task.Run(current.RunAsync); finalMessage = disconnectReason ?? "Desconectado"; }

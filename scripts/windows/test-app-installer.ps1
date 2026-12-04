@@ -25,6 +25,8 @@ if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
 
 $oasInstallKey = 'Software\OscumaAudioShare\Install'
 $oasUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OscumaAudioShare'
+$oasStartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run'
+$oasStartupValue = 'OscumaAudioShare'
 $oasPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
 $oasDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
 $oasLocalData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
@@ -58,6 +60,20 @@ function Get-RegistryValues([Microsoft.Win32.RegistryHive]$Hive,
 }
 function Get-FileDigest([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+function Get-StartupValue {
+    $oasValues = Get-RegistryValues CurrentUser Registry64 $oasStartupKey
+    if ($null -eq $oasValues -or -not $oasValues.ContainsKey($oasStartupValue)) { return $null }
+    return [string]$oasValues[$oasStartupValue]
+}
+function Set-TestStartupValue([string]$Command) {
+    $oasRegistry = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $oasRun = $oasRegistry.CreateSubKey($oasStartupKey)
+        try { $oasRun.SetValue($oasStartupValue, $Command, [Microsoft.Win32.RegistryValueKind]::String) }
+        finally { $oasRun.Dispose() }
+    }
+    finally { $oasRegistry.Dispose() }
 }
 function Assert-AppNotRunning {
     Assert-Condition (@(Get-Process -Name 'OscumaAudioShare' -ErrorAction SilentlyContinue).Count -eq 0) `
@@ -162,6 +178,7 @@ foreach ($oasExisting in @($oasMenuFolder, $oasDesktopLink)) {
     Assert-Condition (-not (Test-Path -LiteralPath $oasExisting)) 'A pre-existing application shortcut blocks the test.'
 }
 Assert-AppNotRunning
+Assert-Condition ($null -eq (Get-StartupValue)) 'A pre-existing application startup entry blocks the test.'
 
 $oasFixtureId = [Guid]::NewGuid().ToString('N')
 $oasTestRoot = Join-Path ([IO.Path]::GetTempPath()) "Oscuma installer test $oasFixtureId"
@@ -174,6 +191,8 @@ $oasInstalledDocs = Join-Path $oasInstallDirectory 'docs'
 $oasApplication = Join-Path $oasInstallDirectory 'OscumaAudioShare.exe'
 $oasUninstaller = Join-Path $oasInstallDirectory 'Uninstall.exe'
 $oasUninstallerCopy = Join-Path $oasTestRoot 'uninstall test copy.exe'
+$oasOwnedStartupCommand = '"' + $oasApplication + '"'
+$oasForeignStartupCommand = '"' + (Join-Path $oasTestRoot 'another copy\OscumaAudioShare.exe') + '"'
 $oasExtraRoot = Join-Path $oasInstallDirectory "user-file-$oasFixtureId.txt"
 $oasExtraNested = Join-Path $oasInstalledDocs "user-file-$oasFixtureId.txt"
 $oasSettingsExisted = Test-Path -LiteralPath $oasSettingsPath -PathType Leaf
@@ -228,6 +247,7 @@ try {
 
     Invoke-SetupCommand $InstallerPath ('/S /D=' + $oasInstallDirectory)
     Assert-InstalledState
+    Assert-Condition ($null -eq (Get-StartupValue)) 'Fresh installation opted into Windows startup without permission.'
     Write-Host 'PASS fresh per-user setup, exact payload hashes, HKCU64, shortcuts and no application launch'
 
     [IO.File]::WriteAllText($oasExtraRoot, 'Keep the user file in the installation root.')
@@ -294,8 +314,10 @@ try {
 
     # _?= disables the self-copy/relaunch behavior, so the waited process is the
     # actual uninstaller. It must be the final, unquoted NSIS argument.
+    Set-TestStartupValue $oasOwnedStartupCommand
     Copy-Item -LiteralPath $oasUninstaller -Destination $oasUninstallerCopy -Force
     Invoke-SetupCommand $oasUninstallerCopy ('/S _?=' + $oasInstallDirectory)
+    Assert-Condition ($null -eq (Get-StartupValue)) 'Uninstall retained the exact startup command owned by this installation.'
     foreach ($oasPair in $oasPayloadHashes.GetEnumerator()) {
         Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $oasInstallDirectory $oasPair.Key))) "Uninstall left an owned payload file: $($oasPair.Key)"
     }
@@ -309,6 +331,20 @@ try {
     Assert-Condition ((Get-FileDigest $oasSettingsPath) -eq $oasExpectedSettingsHash) 'Uninstall deleted or modified preferences.'
     Assert-Condition ((Get-FileDigest $oasOutsideFile) -eq $oasOutsideHash) 'Uninstall reached files outside the installation.'
     Write-Host 'PASS uninstall removes only packaged files, registration and shortcuts; user files and preferences survive'
+
+    # A different copy can own the product's startup value. Installing and
+    # uninstalling this fixture must leave that foreign command byte-for-byte.
+    $oasInstallDirectory = Join-Path (Join-Path $oasTestRoot 'startup preservation') 'OscumaAudioShare'
+    $oasApplication = Join-Path $oasInstallDirectory 'OscumaAudioShare.exe'
+    $oasUninstaller = Join-Path $oasInstallDirectory 'Uninstall.exe'
+    $oasInstalledDocs = Join-Path $oasInstallDirectory 'docs'
+    Set-TestStartupValue $oasForeignStartupCommand
+    Invoke-SetupCommand $InstallerPath ('/S /D=' + $oasInstallDirectory)
+    Assert-Condition ((Get-StartupValue) -ceq $oasForeignStartupCommand) 'Install overwrote another copy''s startup command.'
+    Copy-Item -LiteralPath $oasUninstaller -Destination $oasUninstallerCopy -Force
+    Invoke-SetupCommand $oasUninstallerCopy ('/S _?=' + $oasInstallDirectory)
+    Assert-Condition ((Get-StartupValue) -ceq $oasForeignStartupCommand) 'Uninstall removed another copy''s startup command.'
+    Write-Host 'PASS startup remains opt-in; uninstall removes its exact command and preserves another copy'
 }
 finally {
     # Remove only this test's fixture and registrations that still identify it.
@@ -323,6 +359,17 @@ finally {
             $oasRegistry = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Registry64)
             try { $oasRegistry.DeleteSubKeyTree($oasKeyPath, $false) } finally { $oasRegistry.Dispose() }
         }
+    }
+    $oasCurrentStartup = Get-StartupValue
+    if ($oasCurrentStartup -ceq $oasOwnedStartupCommand -or $oasCurrentStartup -ceq $oasForeignStartupCommand) {
+        $oasRegistry = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Registry64)
+        try {
+            $oasRun = $oasRegistry.OpenSubKey($oasStartupKey, $true)
+            if ($null -ne $oasRun) {
+                try { $oasRun.DeleteValue($oasStartupValue, $false) } finally { $oasRun.Dispose() }
+            }
+        }
+        finally { $oasRegistry.Dispose() }
     }
     Remove-OwnedShortcut $oasMenuLink $oasApplication
     Remove-OwnedShortcut $oasDesktopLink $oasApplication

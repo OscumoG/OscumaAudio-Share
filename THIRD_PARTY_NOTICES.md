@@ -1,5 +1,42 @@
 # Componentes de terceros
 
+## Concentus: Opus administrado
+
+La alpha.9 utiliza [Concentus](https://github.com/lostromb/concentus) para codificar
+y decodificar Opus. Windows referencia el paquete NuGet **Concentus 2.2.2**.
+Android compila las fuentes Java fijadas al commit
+`9edc8dcd3ae9f3fa4793c03ff3caeaec1add42c5`, conservadas sin modificar en
+`third_party/concentus/java/`. Su licencia BSD se distribuye íntegra en
+`docs/licenses/Concentus-LICENSE.txt` y `assets/licenses/` del APK. El manifiesto
+de procedencia contiene los hashes SHA-256 de los 124 archivos y la licencia.
+
+## Panel Windows: Microsoft WebView2 SDK
+
+El panel local de Windows referencia **Microsoft.Web.WebView2 1.0.3537.50**.
+Se conservan los términos y avisos oficiales del paquete en
+`docs/licenses/WebView2-LICENSE.txt` y `WebView2-NOTICE.txt`, incluidos en el
+instalador. No se redistribuye el WebView2 Runtime dentro del paquete; el panel
+usa una instalación disponible y conserva la interfaz nativa básica como
+alternativa si falta. [Documentación oficial](https://learn.microsoft.com/microsoft-edge/webview2/).
+
+## Generación QR: qrcode-generator
+
+El JavaScript de [kazuhikoarase/qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
+se distribuye sin modificar en `ui/vendor/qrcode.js`, fijado al commit
+`83b7e8fe3fddd3b0368dbafd6ce56995bd25e3c8`. Copyright (c) 2009 Kazuhiko Arase.
+La licencia MIT íntegra está en `docs/licenses/QRCode-LICENSE.txt`, incluida
+en ambas aplicaciones. `third_party/qrcode-generator/upstream.lock.json`
+registra los hashes de la fuente y licencia.
+
+## Escáner QR Android: ZXing y ZXing Android Embedded
+
+El escáner nativo utiliza [ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded)
+y [ZXing Core](https://github.com/zxing/zxing). Se conservan las licencias
+Apache-2.0 y los avisos requeridos en `docs/licenses/ZXing-Android-Apache-2.0.txt`,
+`ZXing-Core-LICENSE.txt` y `ZXing-NOTICE.txt`, también empaquetados como assets
+del APK y accesibles desde Créditos y licencias. La cámara se abre mediante
+una acción explícita; los recursos del escáner se incluyen en la aplicación.
+
 ## Audio Share 0.3.4
 
 OscumaAudio Share incorpora código portado y adaptado de [Audio Share](https://github.com/mkckr0/audio-share), fijado al tag `v0.3.4` y al commit `342751fe675367483170b002ec6054e243966dc0`.

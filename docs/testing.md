@@ -1,4 +1,56 @@
-# Pruebas y límites: Windows y Android alpha.7
+# Pruebas y límites: Windows y Android alpha.9
+
+## Validación de alpha.9
+
+La nueva suite ejecuta el DSP, los encoders/decoders PCM/Opus y sesiones TLS
+reales entre C# y Java con dispositivos de audio sintéticos. Se comprueban la
+autenticación original y ampliada, el rechazo de extensiones no negociadas,
+el RTT, la continuidad del micrófono bajo contrapresión y el apagado
+independiente de los canales. Las pruebas de DSP usan tonos para verificar
+respuesta de EQ/paso alto, continuidad de filtros, dinámica, saturación,
+estéreo y bypass exacto. Las de Opus verifican muestras, duración, señal,
+fragmentos descartados al pausar e interoperabilidad entre ambas bibliotecas.
+
+Los puentes y preferencias tienen pruebas de origen, rutas, campos/rangos,
+importaciones sin permisos/secretos, QR, identidad de procesos, inicio con
+Windows y escritura/finalización de archivos WAV sin sobrescritura. El
+inventario de fuentes Concentus y QR tiene hashes fijados y licencias verificadas.
+
+El navegador ejecuta **los archivos de `ui/` que se empaquetan** con un puente
+nativo de prueba. Comprueba las órdenes de ambos hosts, máscaras de canales,
+DSP por fuente, límites de Opus, perfiles/tema, texto no ejecutable procedente
+de nombres de dispositivos y QR. Verifica seis secciones a anchos 320, 390,
+768 y 1280 px, en ambas plataformas, con texto al 125 %. También retrasa las
+respuestas nativas para comprobar que una segunda pulsación no vuelva a
+activar un canal a partir de una máscara antigua; Pausar todo sigue disponible.
+No se simula una conexión física en la vista de diseño.
+
+Comandos de verificación:
+
+```sh
+bash scripts/test-duplex.sh
+python scripts/verify-vendored.py
+python -m unittest discover -s tests -p 'test_installer_payload.py' -v
+dotnet build windows/OscumaAudioShare.csproj -c Release
+gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
+npm ci --prefix tests/web --ignore-scripts
+node tests/web/node_modules/playwright/cli.js install --with-deps chromium --only-shell
+node tests/web-interface.test.cjs
+```
+
+Para usar un navegador de pruebas ya instalado, `OAS_BROWSER_EXECUTABLE` admite
+su ruta. Los archivos de Playwright pertenecen únicamente a las pruebas y no
+se incluyen en EXE/APK. El workflow tiene trabajos de interfaz, Windows e
+Android; el paquete Windows se publica después de la instalación/desinstalación
+real, que ahora también verifica la propiedad de la entrada de inicio automático.
+
+La compilación local Windows pasó con 0 advertencias y 0 errores; Android pasó
+assembleDebug y lintDebug. La validación nativa del instalador corresponde al
+CI Windows. Las pruebas de navegador no ejecutan el contenedor WebView2 de
+Windows ni la WebView de un teléfono físico. Tampoco certifican la cámara,
+WASAPI, AudioTrack, AEC/NS/AGC del fabricante, dispositivos virtuales, radios
+Wi-Fi Direct, USB o latencia acústica. Las secciones siguientes conservan la
+evidencia y los casos de hardware de versiones anteriores.
 
 ## Ejecutar las pruebas
 

@@ -23,10 +23,78 @@ internal sealed class ConnectionPanel : FlowLayoutPanel
     private UsbAdbClient? adb;
     private bool busy, sessionActive, closed, resourcesDisposed;
     private string activeDirectKey = "";
+    private string[] networkAddresses = [];
 
     public event Action? Changed;
     public event Action? LinkLost;
     public bool IsBusy => busy;
+    public string ModeId => mode.SelectedIndex switch { 1 => "wifiDirect", 2 => "usb", _ => "lan" };
+    public object WebSnapshot => new
+    {
+        mode = ModeId, busy, canStart = CanStart,
+        addresses = ConnectionAddresses,
+        notice = notice.Text, directStatus = directStatus.Text, usbStatus = usbStatus.Text,
+        directActive = directHost.State.IsActive || directHost.State.IsStarting,
+        adbPath = adbPath.Text, usbMapped = adb?.Mapping != null,
+        selectedPhone = phones.SelectedItem is UsbAdbDevice selected ? PhoneKey(selected) : "",
+        phones = phones.Items.OfType<UsbAdbDevice>().Select(phone => new
+        {
+            id = PhoneKey(phone), name = phone.ToString(), available = phone.CanPrepare
+        }).ToArray(),
+        canSelectMode = mode.Enabled, canSelectAdb = findAdb.Enabled,
+        canDetectAdb = detectAdb.Enabled, canListPhones = listPhones.Enabled,
+        canPrepareUsb = prepareUsb.Enabled, canToggleDirect = direct.Enabled
+    };
+    private static string PhoneKey(UsbAdbDevice phone) => phone.TransportId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + phone.Serial;
+    private string[] ConnectionAddresses => mode.SelectedIndex switch
+    {
+        1 => DirectAddress() is { } address ? [address.ToString()] : [],
+        2 => adb?.Mapping?.Port == selectedPort() ? ["127.0.0.1"] : [],
+        _ => networkAddresses.ToArray()
+    };
+
+    public async Task ExecuteWebAction(string action, string? value = null)
+    {
+        if (closed || busy || sessionActive)
+            throw new InvalidOperationException("Detén la sesión y espera a que termine la preparación del enlace.");
+        switch (action)
+        {
+            case "connection.mode":
+                mode.SelectedIndex = value switch
+                {
+                    "lan" => 0, "wifiDirect" => 1, "usb" => 2,
+                    _ => throw new ArgumentException("Tipo de conexión desconocido.")
+                };
+                break;
+            case "connection.refresh": RefreshAddresses(); Changed?.Invoke(); break;
+            case "connection.wifiDirect":
+                if (mode.SelectedIndex != 1) throw new InvalidOperationException("Selecciona Wi-Fi Direct primero.");
+                await Work(async () =>
+                {
+                    if (directHost.State.IsActive || directHost.State.IsStarting) directHost.Stop();
+                    else await directHost.StartAsync(lifetime.Token);
+                }, directStatus);
+                break;
+            case "connection.chooseAdb":
+                if (!findAdb.Enabled) throw new InvalidOperationException("Retira el enlace USB antes de cambiar ADB.");
+                ChooseAdb(); break;
+            case "connection.detectAdb":
+                if (!detectAdb.Enabled) throw new InvalidOperationException("Retira el enlace USB antes de cambiar ADB.");
+                await Work(DetectAdb, usbStatus); break;
+            case "connection.listPhones":
+                if (!listPhones.Enabled) throw new InvalidOperationException("Selecciona ADB y retira el enlace USB antes de buscar teléfonos.");
+                await Work(ListPhones, usbStatus); break;
+            case "connection.phone":
+                if (!phones.Enabled) throw new InvalidOperationException("Retira el enlace USB antes de cambiar el teléfono.");
+                int index = phones.Items.OfType<UsbAdbDevice>().ToList().FindIndex(x => PhoneKey(x) == value);
+                if (index < 0) throw new ArgumentException("El teléfono ya no está disponible.");
+                phones.SelectedIndex = index; Changed?.Invoke(); break;
+            case "connection.usb":
+                if (mode.SelectedIndex != 2 || !prepareUsb.Enabled) throw new InvalidOperationException("Selecciona un teléfono USB autorizado primero.");
+                await Work(PrepareUsb, usbStatus); break;
+            default: throw new ArgumentException("Acción de conexión desconocida.");
+        }
+    }
     public bool CanStart => !closed && !busy && (mode.SelectedIndex switch
     {
         0 => true,
@@ -220,14 +288,16 @@ internal sealed class ConnectionPanel : FlowLayoutPanel
     {
         try
         {
-            var lines = NetworkInterface.GetAllNetworkInterfaces()
+            var found = NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.OperationalStatus == OperationalStatus.Up)
                 .SelectMany(n => n.GetIPProperties().UnicastAddresses
                     .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
-                    .Select(a => n.Name + ": " + a.Address)).Distinct().ToArray();
+                    .Select(a => (Name: n.Name, Address: a.Address.ToString()))).Distinct().ToArray();
+            networkAddresses = found.Select(x => x.Address).Distinct().ToArray();
+            string[] lines = found.Select(x => x.Name + ": " + x.Address).ToArray();
             addresses.Text = lines.Length == 0 ? "No se encontró una dirección IPv4 de red activa." : string.Join("\n", lines);
         }
-        catch (Exception e) { addresses.Text = "No se pudieron leer las direcciones IP: " + e.Message; }
+        catch (Exception e) { networkAddresses = []; addresses.Text = "No se pudieron leer las direcciones IP: " + e.Message; }
     }
     public async Task CloseAsync()
     {

@@ -6,6 +6,9 @@ import java.io.IOException;
 
 final class Protocol {
     static final int MIC=1, DESKTOP=2, FLAGS=3, AUTH=4, ACK=5;
+    static final int AUTH_CAPABILITIES=6, ACK_CAPABILITIES=7, PING=8, PONG=9;
+    static final int MIC_OPUS=10, DESKTOP_OPUS=11;
+    static final int TELEMETRY_CAPABILITY=1, OPUS_CAPABILITY=2;
     static final int MIC_BYTES=1920, DESKTOP_BYTES=3840, DEFAULT_PORT=49821;
     static final int MIC_FLAG=1, DESKTOP_FLAG=2;
 
@@ -22,6 +25,10 @@ final class Protocol {
             case FLAGS: ok=length==1; break;
             case AUTH: ok=length==32; break;
             case ACK: ok=length==0; break;
+            case AUTH_CAPABILITIES: ok=length==36; break;
+            case ACK_CAPABILITIES: ok=length==4; break;
+            case PING: case PONG: ok=length==8; break;
+            case MIC_OPUS: case DESKTOP_OPUS: ok=length>=9&&length<=1283; break;
             default: ok=false;
         }
         if (!ok) throw new IOException("Trama OAS1 inválida");

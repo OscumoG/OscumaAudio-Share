@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /** Production Session owns TLS and audio threads. Only the audio devices are synthetic. */
@@ -14,7 +15,8 @@ public final class JavaDuplexPeer {
         final AtomicInteger micOpened=new AtomicInteger(), micClosed=new AtomicInteger();
         final AtomicInteger playOpened=new AtomicInteger(), playClosed=new AtomicInteger(), invalid=new AtomicInteger();
         final AtomicLong played=new AtomicLong(), captured=new AtomicLong();
-        volatile boolean stallMic, stallPlay;
+        final AtomicLong nonZeroPlayed=new AtomicLong();
+        volatile boolean stallMic, stallPlay, lossy;
         public Microphone openMicrophone(boolean echo, Consumer<String> info) {
             micOpened.incrementAndGet();
             return new Microphone() {
@@ -25,7 +27,8 @@ public final class JavaDuplexPeer {
                     long now=System.nanoTime();
                     if(stallMic || now<next) return 0;
                     next=now+10_000_000L;
-                    Arrays.fill(samples,0,480,(short)0x1234);
+                    if(lossy)for(int i=0;i<480;i++)samples[i]=(short)Math.round(10000*Math.sin(i*2*Math.PI*1000/48000));
+                    else Arrays.fill(samples,0,480,(short)0x1234);
                     captured.incrementAndGet(); return 480;
                 }
                 public void close(){if(!closed){closed=true;micClosed.incrementAndGet();}}
@@ -40,8 +43,9 @@ public final class JavaDuplexPeer {
                     if(stallPlay) return 0;
                     int accepted=Math.min(count,384); // Exercise partial native writes.
                     int[] pattern={0x21,0x43,0x65,0x07};
-                    for(int i=0;i<accepted;i++)
+                    if(!lossy)for(int i=0;i<accepted;i++)
                         if((pcm[offset+i]&255)!=pattern[i%4]) { invalid.incrementAndGet(); break; }
+                    if(lossy)for(int i=0;i<accepted;i+=2)if(Math.abs((short)((pcm[offset+i]&255)|(pcm[offset+i+1]<<8)))>100)nonZeroPlayed.incrementAndGet();
                     played.addAndGet(accepted); return accepted;
                 }
                 public void close(){if(!closed){closed=true;playClosed.incrementAndGet();}}
@@ -78,6 +82,7 @@ public final class JavaDuplexPeer {
         AtomicInteger connected=new AtomicInteger(), ended=new AtomicInteger(), effective=new AtomicInteger();
         CountDownLatch stopped=new CountDownLatch(1);
         Session session=null;
+        AtomicReference<AudioQualitySettings> quality=new AtomicReference<>(AudioQualitySettings.defaults());
         System.out.println("READY");
         try {
             for(String line;(line=commands.readLine())!=null;) {
@@ -87,14 +92,25 @@ public final class JavaDuplexPeer {
                         public void connected(Session source){connected.set(1);}
                         public void state(Session source,int flags){effective.set(flags);}
                         public void ended(Session source,String reason){ended.set(1);effective.set(0);stopped.countDown();}
-                    });
+                    },quality::get);
                     session.start();System.out.println("STARTED");
                 } else if(p[0].equals("FLAGS")) {
                     session.setFlags(Integer.parseInt(p[1]));System.out.println("OK");
+                } else if(p[0].equals("TRY_FLAGS")) {
+                    try { session.validateFlags(Integer.parseInt(p[1])); System.out.println("ACCEPTED"); }
+                    catch(IllegalStateException expected){System.out.println("REJECTED");}
                 } else if(p[0].equals("STATS")) {
                     System.out.printf("STATS %d %d %d %d %d %d %d %d %d %d%n",connected.get(),ended.get(),effective.get(),
                         audio.micOpened.get(),audio.micClosed.get(),audio.playOpened.get(),audio.playClosed.get(),
                         audio.played.get(),audio.captured.get(),audio.invalid.get());
+                } else if(p[0].equals("QUALITY")) {
+                    quality.set(new AudioQualitySettings(p[1],64,5,20000,20));audio.lossy=true;System.out.println("OK");
+                } else if(p[0].equals("ACTIVE_QUALITY")) {
+                    AudioQualitySettings active=session.activeMicQuality();System.out.println(active==null?"paused":active.codec);
+                } else if(p[0].equals("SIGNAL")) {
+                    System.out.println(audio.nonZeroPlayed.get()>100?"NONZERO":"SILENT");
+                } else if(p[0].equals("QUEUE_OVERFLOW")) {
+                    System.out.println(session.statistics().droppedFrames>0?"DROPPED":"NONE");
                 } else if(p[0].equals("STALL_MIC")) {audio.stallMic=p[1].equals("1");System.out.println("OK");}
                 else if(p[0].equals("STALL_PLAY")) {audio.stallPlay=p[1].equals("1");System.out.println("OK");}
                 else if(p[0].equals("STOP")) {

@@ -6,13 +6,25 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../windows/StudioControlPolicy.cs" Link="StudioControlPolicy.cs" />
     <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="Concentus" Version="2.2.2" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../windows/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../windows/AudioRoutingOptions.cs" Link="AudioRoutingOptions.cs" />
     <Compile Include="../windows/MicrophonePlayback.cs" Link="MicrophonePlayback.cs" />
     <Compile Include="../windows/AudioLevels.cs" Link="AudioLevels.cs" />
+    <Compile Include="../windows/DspSettings.cs" Link="DspSettings.cs" />
+    <Compile Include="../windows/Pcm16Dsp.cs" Link="Pcm16Dsp.cs" />
+    <Compile Include="../windows/SessionStatistics.cs" Link="SessionStatistics.cs" />
+    <Compile Include="../windows/AudioQualitySettings.cs" Link="AudioQualitySettings.cs" />
+    <Compile Include="../windows/OpusWireCodec.cs" Link="OpusWireCodec.cs" />
+    <Compile Include="../windows/StudioPreferences.cs" Link="StudioPreferences.cs" />
+    <Compile Include="../windows/StudioRecording.cs" Link="StudioRecording.cs" />
+    <Compile Include="../windows/WebInterfacePolicy.cs" Link="WebInterfacePolicy.cs" />
+    <Compile Include="../windows/ProcessCapturePolicy.cs" Link="ProcessCapturePolicy.cs" />
+    <Compile Include="../windows/StartupEntryPolicy.cs" Link="StartupEntryPolicy.cs" />
     <Compile Include="../windows/AudioSharePcmConverter.cs" Link="AudioSharePcmConverter.cs" />
     <Compile Include="../windows/AudioShareCapturePump.cs" Link="AudioShareCapturePump.cs" />
     <Compile Include="../windows/AppPreferences.cs" Link="AppPreferences.cs" />

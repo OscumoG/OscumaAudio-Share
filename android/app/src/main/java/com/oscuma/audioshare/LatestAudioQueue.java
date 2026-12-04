@@ -11,6 +11,7 @@ final class LatestAudioQueue {
     }
     private final int capacity;
     private final ArrayDeque<Chunk> chunks = new ArrayDeque<>();
+    private long dropped;
 
     LatestAudioQueue(int capacity) {
         if (capacity < 1) throw new IllegalArgumentException("capacity");
@@ -18,7 +19,7 @@ final class LatestAudioQueue {
     }
 
     synchronized void offer(byte[] data, long epoch) {
-        if (chunks.size() == capacity) chunks.removeFirst();
+        if (chunks.size() == capacity) { chunks.removeFirst(); dropped++; }
         chunks.addLast(new Chunk(data, epoch));
     }
 
@@ -32,4 +33,5 @@ final class LatestAudioQueue {
 
     synchronized void clear() { chunks.clear(); }
     synchronized int size() { return chunks.size(); }
+    synchronized long droppedFrames() { return dropped; }
 }

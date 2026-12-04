@@ -127,7 +127,7 @@ internal static class InterfaceStyle
             {
                 int inner = Math.Max(60, width - stack.Padding.Horizontal - child.Margin.Horizontal);
                 if (child is FlowLayoutPanel nested) FitStack(nested, inner);
-                else if (child is Label or CheckBox or Button)
+                else if (child is System.Windows.Forms.Label or CheckBox or Button)
                     child.MaximumSize = new Size(inner, 0);
                 else if (child is ComboBox or TextBox or TrackBar)
                     child.Width = inner;

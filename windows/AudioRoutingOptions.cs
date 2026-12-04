@@ -8,7 +8,8 @@ internal enum MicrophoneDestinationMode { Integrated, ExistingDevice }
 internal sealed record AudioRoutingOptions(string? CaptureId, bool ExcludeOwnAudio,
     string? MicrophoneDevicePath, bool MonitorEnabled, string? MonitorDeviceId,
     MicrophoneDestinationMode MicrophoneMode = MicrophoneDestinationMode.Integrated,
-    string? ExistingDeviceId = null)
+    string? ExistingDeviceId = null,
+    int? CaptureProcessId = null, long? CaptureProcessStartTicks = null, bool CaptureApplication = false)
 {
     // An arbitrary render endpoint does not prove that a paired system input exists.
     public bool HasSystemMicrophone => MicrophoneMode == MicrophoneDestinationMode.Integrated &&
@@ -22,10 +23,11 @@ internal sealed record AudioRoutingOptions(string? CaptureId, bool ExcludeOwnAud
         MicrophoneDestinationMode.ExistingDevice => HasExistingDevice,
         _ => false
     };
-    public bool CanShareDesktop => ExcludeOwnAudio || !string.IsNullOrWhiteSpace(CaptureId);
+    public bool CanShareDesktop => CaptureApplication ? CaptureProcessId is > 0 && CaptureProcessStartTicks is > 0
+        : ExcludeOwnAudio || !string.IsNullOrWhiteSpace(CaptureId);
     public bool HasDuplicateMonitor => HasExistingDevice && MonitorEnabled &&
         SameEndpoint(ExistingDeviceId, MonitorDeviceId);
-    public bool SupportsDuplex => !HasDuplicateMonitor && (ExcludeOwnAudio ||
+    public bool SupportsDuplex => !HasDuplicateMonitor && (CaptureApplication || ExcludeOwnAudio ||
         ((!MonitorEnabled || !SameEndpoint(CaptureId, MonitorDeviceId)) &&
          (!HasExistingDevice || !SameEndpoint(CaptureId, ExistingDeviceId))));
 
@@ -37,7 +39,8 @@ internal sealed record AudioRoutingOptions(string? CaptureId, bool ExcludeOwnAud
     {
         if ((flags & ~3) != 0) throw new ArgumentOutOfRangeException(nameof(flags));
         if ((flags & Protocol.DesktopFlag) != 0 && !CanShareDesktop)
-            throw new InvalidOperationException("Windows no tiene un dispositivo de reproducción disponible para capturar su audio.");
+            throw new InvalidOperationException(CaptureApplication ? "Selecciona una aplicación abierta para compartir su audio."
+                : "Windows no tiene un dispositivo de reproducción disponible para capturar su audio.");
         if ((flags & Protocol.MicFlag) == 0) return;
         if (MicrophoneMode is not (MicrophoneDestinationMode.Integrated or MicrophoneDestinationMode.ExistingDevice))
             throw new InvalidOperationException("Selecciona un modo de destino válido para el micrófono.");

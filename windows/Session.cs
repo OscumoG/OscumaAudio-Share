@@ -5,6 +5,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Buffers.Binary;
 
 namespace OscumaAudioShare;
 
@@ -12,10 +13,12 @@ internal sealed class ServerSession
 {
     private readonly TcpListener listener;
     private readonly IAudioBackend audio;
+    private readonly Func<AudioQualitySettings> quality;
     private readonly Action<string> status;
     private readonly CancellationTokenSource cancellation = new();
     private readonly string secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
     private readonly X509Certificate2 certificate;
+    private readonly string pairCode;
     private readonly DuplexState state = new();
     private readonly object lifetime = new();
     private TcpClient? client;
@@ -23,8 +26,22 @@ internal sealed class ServerSession
     private int stopped, started;
     private long desktopFramesSent;
     private int desktopWritePending;
+    private int connected;
+    private readonly SessionStatistics statistics = new();
+    private readonly TelemetryProbe probe = new();
+    private bool telemetry;
+    private bool opus;
+    private AudioQualitySettings? activeDesktopQuality;
+    private string? activeMicCodec;
 
-    public string PairCode => secret + ":" + certificate.GetCertHashString(HashAlgorithmName.SHA256);
+    // UI polling can overlap certificate disposal at the end of RunAsync.
+    public string PairCode => pairCode;
+    public string EnhancedPairCode => PairCode + ":T2";
+    public bool IsConnected => Volatile.Read(ref connected) != 0;
+    public bool OpusNegotiated => IsConnected && opus;
+    public AudioQualitySettings? ActiveDesktopQuality => Volatile.Read(ref activeDesktopQuality);
+    public string? ActiveMicCodec => (state.Snapshot.Effective & Protocol.MicFlag) == 0 ? null : Volatile.Read(ref activeMicCodec);
+    public SessionStatisticsSnapshot Statistics => statistics.Snapshot(state.QueuedFrames, state.DroppedFrames, state.Snapshot.Effective);
     public int ListeningPort { get; private set; }
     internal IPAddress ListeningAddress { get; private set; } = IPAddress.None;
     internal DuplexSnapshot State => state.Snapshot;
@@ -32,12 +49,14 @@ internal sealed class ServerSession
     internal long DesktopFramesSent => Interlocked.Read(ref desktopFramesSent);
     internal bool DesktopWritePending => Volatile.Read(ref desktopWritePending) != 0;
 
-    public ServerSession(int port, IAudioBackend audio, Action<string> status, IPAddress? listenAddress = null)
+    public ServerSession(int port, IAudioBackend audio, Action<string> status, IPAddress? listenAddress = null,
+        Func<AudioQualitySettings>? quality = null)
     {
         listenAddress ??= IPAddress.Any;
         if (listenAddress.AddressFamily != AddressFamily.InterNetwork)
             throw new ArgumentException("La conexión requiere una dirección IPv4.", nameof(listenAddress));
         this.audio = audio; this.status = status;
+        this.quality = quality ?? (() => new AudioQualitySettings());
         listener = new TcpListener(listenAddress, port);
         using RSA rsa = RSA.Create(2048);
         var req = new CertificateRequest("CN=OscumaAudio Share", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -46,17 +65,25 @@ internal sealed class ServerSession
         // Schannel necesita un contenedor de clave. Sin PersistKeySet, se libera al disponerlo.
         var storage = OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet;
         certificate = new X509Certificate2(temp.Export(X509ContentType.Pfx), (string?)null, storage);
+        pairCode = secret + ":" + certificate.GetCertHashString(HashAlgorithmName.SHA256);
     }
     public void SetFlags(int flags)
     {
         audio.ValidateFlags(flags);
+        if (IsConnected && (flags & Protocol.DesktopFlag) != 0 && (state.Snapshot.Local & Protocol.DesktopFlag) == 0 && quality().Codec == "opus" && !opus)
+            throw new InvalidOperationException("Opus requiere volver a conectar usando el código ampliado T2.");
         lock (lifetime) { if (stopped == 0) state.SetLocal(flags); }
+        if ((flags & Protocol.DesktopFlag) == 0) Volatile.Write(ref activeDesktopQuality, null);
+        if ((flags & Protocol.MicFlag) == 0) Volatile.Write(ref activeMicCodec, null);
     }
     public void Stop()
     {
         lock (lifetime)
         {
             if (Interlocked.Exchange(ref stopped, 1) != 0) return;
+            Volatile.Write(ref connected, 0);
+            Volatile.Write(ref activeDesktopQuality, null);
+            Volatile.Write(ref activeMicCodec, null);
             state.Reset(); cancellation.Cancel(); listener.Stop(); client?.Close();
         }
     }
@@ -94,10 +121,24 @@ internal sealed class ServerSession
                     ClientCertificateRequired = false
                 }, timeout.Token);
                 var auth = await Protocol.ReadAsync(tls, timeout.Token);
-                if (auth.Kind != Protocol.Auth || !CryptographicOperations.FixedTimeEquals(auth.Payload, Encoding.ASCII.GetBytes(secret)))
+                statistics.Received(auth.Kind, auth.Payload);
+                if (auth.Kind is not (Protocol.Auth or Protocol.AuthCapabilities) ||
+                    !CryptographicOperations.FixedTimeEquals(auth.Payload.AsSpan(0, 32), Encoding.ASCII.GetBytes(secret)))
                     throw new AuthenticationException("Código de emparejamiento incorrecto");
-                await Protocol.WriteAsync(tls, Protocol.Ack, [], timeout.Token);
+                if (auth.Kind == Protocol.AuthCapabilities)
+                {
+                    int offered = BinaryPrimitives.ReadInt32BigEndian(auth.Payload.AsSpan(32, 4));
+                    if ((offered & ~(Protocol.TelemetryCapability | Protocol.OpusCapability)) != 0) throw new InvalidDataException("Capacidad no admitida");
+                    telemetry = (offered & Protocol.TelemetryCapability) != 0;
+                    opus = (offered & Protocol.OpusCapability) != 0;
+                    byte[] acceptedCapabilities = new byte[4];
+                    BinaryPrimitives.WriteInt32BigEndian(acceptedCapabilities, offered);
+                    await Protocol.WriteAsync(tls, Protocol.AckCapabilities, acceptedCapabilities, timeout.Token);
+                    statistics.Sent(Protocol.AckCapabilities, acceptedCapabilities);
+                }
+                else { await Protocol.WriteAsync(tls, Protocol.Ack, [], timeout.Token); statistics.Sent(Protocol.Ack, []); }
             }
+            Volatile.Write(ref connected, 1);
             status("Android conectado. Activa una o ambas direcciones.");
             workers = [Guard(() => ReadLoop(tls, ct)), Guard(() => WriteLoop(tls, ct)),
                 AudioWorker(() => CaptureLoop(ct)), AudioWorker(() => PlaybackLoop(ct))];
@@ -124,6 +165,8 @@ internal sealed class ServerSession
     }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     private async Task ReadLoop(Stream stream, CancellationToken ct)
     {
+        var decoder = new AudioPacketDecoder(1);
+        long decoderGeneration = -1;
         while (!ct.IsCancellationRequested)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -134,8 +177,26 @@ internal sealed class ServerSession
             try { frame = await Protocol.ReadAsync(stream, timeout.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             { throw new IOException("El teléfono dejó de responder durante 10 segundos"); }
-            if (frame.kind == Protocol.Flags) state.SetRemote(frame.payload[0]);
-            else if (frame.kind == Protocol.Mic) state.Enqueue(Protocol.MicFlag, micGeneration, frame.payload);
+            statistics.Received(frame.kind, frame.payload);
+            if (frame.kind == Protocol.Flags)
+            { state.SetRemote(frame.payload[0]); if (micGeneration != state.Snapshot.MicGeneration) Volatile.Write(ref activeMicCodec, null); }
+            else if (frame.kind == Protocol.Mic)
+            {
+                decoder.Reset();
+                if (state.IsCurrent(Protocol.MicFlag, micGeneration)) Volatile.Write(ref activeMicCodec, "pcm");
+                state.Enqueue(Protocol.MicFlag, micGeneration, frame.payload);
+            }
+            else if (opus && frame.kind == Protocol.MicOpus)
+            {
+                if (!state.IsCurrent(Protocol.MicFlag, micGeneration)) { decoder.Reset(); continue; }
+                if (decoderGeneration != micGeneration) { decoder.Reset(); decoderGeneration = micGeneration; }
+                byte[] pcm = decoder.Decode(frame.payload);
+                Volatile.Write(ref activeMicCodec, "opus");
+                statistics.ReceivedAudio(Protocol.Mic, pcm); state.Enqueue(Protocol.MicFlag, micGeneration, pcm);
+            }
+            else if (telemetry && frame.kind == Protocol.Ping) probe.ReceivePing(frame.payload);
+            else if (telemetry && frame.kind == Protocol.Pong)
+            { double? rtt = probe.ReceivePong(frame.payload); if (rtt.HasValue) statistics.RoundTrip(rtt.Value); }
             else throw new InvalidDataException("Dirección de trama no permitida");
         }
     }
@@ -143,29 +204,52 @@ internal sealed class ServerSession
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
-        try { await Protocol.WriteAsync(stream, kind, payload, timeout.Token); }
+        try { await Protocol.WriteAsync(stream, kind, payload, timeout.Token); statistics.Sent(kind, payload); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { throw new IOException("La conexión no permite enviar audio durante 3 segundos"); }
     }
     private async Task WriteLoop(Stream stream, CancellationToken ct)
     {
         long sentRevision = -1, lastHeartbeat = 0;
+        AudioPacketEncoder? encoder = null;
+        long encoderGeneration = -1;
         while (!ct.IsCancellationRequested)
         {
             var snapshot = state.Snapshot;
+            if (encoder != null && ((snapshot.Effective & Protocol.DesktopFlag) == 0 || encoderGeneration != snapshot.DesktopGeneration))
+            { encoder = null; Volatile.Write(ref activeDesktopQuality, null); }
             long now = Environment.TickCount64;
             if (snapshot.Revision != sentRevision || now - lastHeartbeat >= 1000)
             {
                 await WriteFrame(stream, Protocol.Flags, [(byte)snapshot.Local], ct);
                 sentRevision = snapshot.Revision; lastHeartbeat = now;
             }
+            if (telemetry)
+            {
+                byte[]? pong = probe.TakePong();
+                if (pong != null) await WriteFrame(stream, Protocol.Pong, pong, ct);
+                byte[]? ping = probe.NextPing();
+                if (ping != null) await WriteFrame(stream, Protocol.Ping, ping, ct);
+            }
             if (state.TryDequeue(Protocol.DesktopFlag, out var frame) && state.IsCurrent(Protocol.DesktopFlag, frame.Generation))
             {
+                if (encoder == null)
+                {
+                    var selected = quality().Validate(2);
+                    if (selected.Codec == "opus" && !opus) throw new InvalidOperationException("Opus no fue negociado con el teléfono.");
+                    encoder = new AudioPacketEncoder(2, selected, frame.Generation); encoderGeneration = frame.Generation;
+                    Volatile.Write(ref activeDesktopQuality, selected);
+                }
                 Volatile.Write(ref desktopWritePending, 1);
                 try
                 {
-                    await WriteFrame(stream, Protocol.Desktop, frame.Pcm, ct);
-                    Interlocked.Increment(ref desktopFramesSent);
+                    if (encoder.IsOpus) statistics.SourceAudio(Protocol.Desktop, frame.Pcm);
+                    foreach (byte[] packet in encoder.Encode(frame.Pcm))
+                    {
+                        if (!state.IsCurrent(Protocol.DesktopFlag, frame.Generation)) break;
+                        await WriteFrame(stream, encoder.IsOpus ? Protocol.DesktopOpus : Protocol.Desktop, packet, ct);
+                        Interlocked.Increment(ref desktopFramesSent);
+                    }
                 }
                 finally { Volatile.Write(ref desktopWritePending, 0); }
             }

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wasapi.CoreAudioApi.Interfaces;
@@ -17,6 +18,7 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
     private const int BytesPerFrame = 4; // Stereo, signed PCM16, 48 kHz.
     private readonly Action<byte[]> onData;
     private readonly Action<Exception> onError;
+    private readonly CaptureApplication? application;
     private readonly CancellationTokenSource stop = new();
     private readonly object lifecycle = new();
     private Thread? worker;
@@ -24,10 +26,11 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
 
     public static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348);
 
-    public ProcessLoopbackCapture(Action<byte[]> onData, Action<Exception> onError)
+    public ProcessLoopbackCapture(Action<byte[]> onData, Action<Exception> onError, CaptureApplication? application = null)
     {
         this.onData = onData ?? throw new ArgumentNullException(nameof(onData));
         this.onError = onError ?? throw new ArgumentNullException(nameof(onError));
+        this.application = application;
     }
 
     public void Start()
@@ -36,7 +39,7 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (!IsSupported)
-                throw new PlatformNotSupportedException("La captura que excluye esta aplicación requiere Windows build 20348 o posterior.");
+                throw new PlatformNotSupportedException("La captura por aplicación requiere Windows build 20348 o posterior.");
             if (worker != null) throw new InvalidOperationException("La captura ya se inició.");
             worker = new Thread(Capture) { IsBackground = true, Name = "OAS-process-loopback" };
             try
@@ -54,9 +57,10 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
         try
         {
             ct.ThrowIfCancellationRequested();
+            using Process? selectedProcess = application == null ? null : ApplicationCapture.OpenVerified(application.ProcessId, application.StartTicks);
             // Keep the event alive until AFTER the IAudioClient has stopped and been released.
             using var samplesReady = new AutoResetEvent(false);
-            using AudioClient client = WaitForActivation(ct);
+            using AudioClient client = WaitForActivation(ct, application);
             ct.ThrowIfCancellationRequested();
             client.Initialize(AudioClientShareMode.Shared,
                 AudioClientStreamFlags.Loopback | AudioClientStreamFlags.EventCallback |
@@ -74,6 +78,8 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
                 while (!ct.IsCancellationRequested)
                 {
                     if (WaitHandle.WaitAny(signals, 1000) == 0) break;
+                    if (selectedProcess?.HasExited == true)
+                        throw new InvalidOperationException("La aplicación seleccionada se cerró. Elige otra aplicación antes de reanudar el audio.");
                     while (!ct.IsCancellationRequested && capture.GetNextPacketSize() > 0)
                     {
                         IntPtr source = capture.GetBuffer(out int frames, out AudioClientBufferFlags flags);
@@ -113,9 +119,9 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
         }
     }
 
-    private static AudioClient WaitForActivation(CancellationToken ct)
+    private static AudioClient WaitForActivation(CancellationToken ct, CaptureApplication? application)
     {
-        Task<AudioClient> pending = ActivateAsync();
+        Task<AudioClient> pending = ActivateAsync(application);
         try
         {
             return pending.WaitAsync(TimeSpan.FromSeconds(10), ct).GetAwaiter().GetResult();
@@ -133,7 +139,7 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
         }
     }
 
-    private static async Task<AudioClient> ActivateAsync()
+    private static async Task<AudioClient> ActivateAsync(CaptureApplication? application)
     {
         IntPtr parametersPointer = IntPtr.Zero, variantPointer = IntPtr.Zero;
         IActivateAudioInterfaceAsyncOperation? operation = null;
@@ -143,8 +149,8 @@ internal sealed class ProcessLoopbackCapture : IAudioCapture
             var parameters = new ActivationParameters
             {
                 ActivationType = 1, // AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK
-                ProcessId = checked((uint)Environment.ProcessId),
-                ProcessLoopbackMode = 1 // PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE
+                ProcessId = checked((uint)(application?.ProcessId ?? Environment.ProcessId)),
+                ProcessLoopbackMode = application == null ? 1 : 0 // EXCLUDE own tree / INCLUDE selected tree
             };
             parametersPointer = Marshal.AllocHGlobal(Marshal.SizeOf<ActivationParameters>());
             Marshal.StructureToPtr(parameters, parametersPointer, false);

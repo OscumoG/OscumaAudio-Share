@@ -9,7 +9,11 @@
 *.jks
 *.keystore
 artifacts/
+publish/
 .tests-out/
 *.class
 **/__pycache__/
 *.pyc
+**/node_modules/
+**/test-results/
+**/playwright-report/

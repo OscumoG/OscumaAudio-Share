@@ -1,0 +1,12 @@
+{
+  "name": "oscuma-local-interface-tests",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Browser regression tests for the shared offline application interface",
+  "devDependencies": {
+    "playwright": "1.51.1"
+  },
+  "scripts": {
+    "test": "node ../web-interface.test.cjs"
+  }
+}

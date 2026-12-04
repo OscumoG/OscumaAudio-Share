@@ -13,6 +13,8 @@ Unicode true
 !define APP_ID "OscumaAudioShare.PerUser.v1"
 !define INSTALL_KEY "Software\OscumaAudioShare\Install"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OscumaAudioShare"
+!define STARTUP_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define STARTUP_VALUE "OscumaAudioShare"
 !define MARKER ".oscumaaudio-install.ini"
 !define START_LINK "$SMPROGRAMS\OscumaAudio Share\OscumaAudio Share.lnk"
 !define DESKTOP_LINK "$DESKTOP\OscumaAudio Share.lnk"
@@ -151,6 +153,7 @@ Section "Uninstall"
   Push "$INSTDIR\Uninstall.exe"
   Call un.CheckFile
   Call un.CheckUninstallLinks
+  Call un.RemoveOwnStartup
   ; Do not retain the installation directory as this process's working folder.
   SetOutPath "$TEMP"
   !include "${UNINSTALL_FILES_INCLUDE}"
@@ -446,5 +449,22 @@ Function un.RemoveRegistryKey
     StrCpy $FailureMessage "Windows no pudo quitar el registro de instalación de OscumaAudio Share para tu usuario."
     Call un.Fail
   ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function un.RemoveOwnStartup
+  ; Startup is opt-in from the application, never created by this installer.
+  ; Remove only the exact command owned by this installation. A value pointing
+  ; to another copy, or a user-edited command with arguments, is preserved.
+  ClearErrors
+  ReadRegStr $0 HKCU "${STARTUP_KEY}" "${STARTUP_VALUE}"
+  StrCmp $0 '$\"$INSTDIR\OscumaAudioShare.exe$\"' 0 StartupCleanupDone
+  ClearErrors
+  DeleteRegValue HKCU "${STARTUP_KEY}" "${STARTUP_VALUE}"
+  ${If} ${Errors}
+    StrCpy $FailureMessage "Windows no pudo quitar el inicio automático de esta instalación. Desactívalo desde la aplicación o los ajustes de Inicio de Windows y vuelve a intentarlo."
+    Call un.Fail
+  ${EndIf}
+StartupCleanupDone:
   ClearErrors
 FunctionEnd
