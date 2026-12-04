@@ -1,21 +1,62 @@
-# Arquitectura
-Windows es servidor, Android cliente. Ambos comparten la misma semántica del protocolo, pero usan las API de audio de su plataforma. El código no requiere un backend de nube.
+# Arquitectura: dos direcciones independientes
 
-- Windows/Program.cs: ventana, selección de dispositivos, configuración y autorización de ambas direcciones.
-- Windows/Session.cs: servidor TLS, control de sesión, colas acotadas y adaptación WASAPI.
-- Windows/Protocol.cs: serialización y validación independiente de la interfaz.
-- Android/MainActivity.java: controles, permisos, ciclo de vida.
-- Android/Session.java: cliente TLS, hilos de lectura, captura y reproducción.
-- Android/Protocol.java: serialización y validación equivalente.
+Windows actúa como servidor y Android como cliente. Una conexión TLS transporta audio en ambos sentidos. El modo simultáneo no alterna entre grabar y escuchar: mantiene ambos recorridos activos en paralelo.
 
-## Flujo
-El cliente valida el certificado, presenta el secreto y recibe confirmación. Cada parte anuncia sus permisos. Solo si ambos habilitan una dirección, el origen abre el dispositivo de captura y el destino reproduce. Al deshabilitarla se descartan los paquetes pendientes y se detiene el dispositivo correspondiente; puede haber una pequeña cola ya entregada al hardware. No se usa el micrófono del PC.
+## Recorrido del sonido
 
-## Pendientes
-1. Validación real en Windows y Android: permisos, reconexión, desconexión, cable virtual, silencio y pruebas de carga.
-2. Servicio foreground de Android con notificación y acción detener, y reconexión explícita.
-3. Wi-Fi Direct nativo (APIs de Android y Windows; compatibilidad de adaptadores), descubrimiento y emparejamiento por QR.
-4. USB nativo sin ADB o tethering; investigar compatibilidad con modos USB Android y controladores Windows.
-5. Opus, transporte de baja latencia, jitter buffer adaptativo, sincronización, DSP y ajustes de audio.
-6. Linux con PipeWire/PulseAudio; no se incluye en esta fase.
-7. Instalador, APK firmado de producción, identidad persistente y revisión de seguridad.
+**Micrófono del teléfono → PC:** `AndroidAudio` captura mediante `AudioRecord`, el trabajador de captura convierte las muestras en PCM16 little endian y las coloca en una cola acotada. El único escritor TLS envía esas tramas. En Windows, el lector de red las encola y el trabajador de reproducción las entrega a WASAPI mediante `WindowsAudioBackend`.
+
+**Audio del PC → teléfono:** Windows captura con WASAPI, encola PCM estéreo y lo envía desde su escritor TLS. Android recibe las tramas y su trabajador de reproducción alimenta `AudioTrack` sin bloquear esperando al otro sentido.
+
+## Por qué cuatro tareas
+
+En la alpha.1 el bucle Windows gestionaba envío, captura y reproducción. Android también mezclaba grabación y escritura TLS. Una escritura bloqueada por red podía retener audio y retrasar el apagado del micrófono.
+
+Ahora cada sesión tiene un lector de red, un escritor de red, un trabajador de captura y un trabajador de reproducción. Los trabajadores de audio nunca escriben en sockets. El único escritor evita que dos hilos mezclen cabeceras y muestras en TLS. Las colas guardan seis tramas y descartan la más antigua si se llenan; no crecen sin límite.
+
+## Estado y privacidad
+
+`DuplexState` conserva los permisos locales y remotos. La máscara efectiva es el AND de ambos. Bit 0 = micrófono Android; bit 1 = audio Windows. La conexión empieza con permisos locales y remotos apagados.
+
+Cada dirección tiene un contador de generación. Cuando cambia su estado, los callbacks y muestras de la activación anterior dejan de ser válidos. Así, apagar y encender rápidamente una dirección no reproduce la cola de su activación anterior. Las muestras que ya llegaron al dispositivo físico o a los buffers de red no se pueden retirar de forma retroactiva; OAS1 no incluye una generación dentro de cada trama.
+
+Al detenerse una sesión se invalidan los dos estados, se cierran los sockets y los trabajadores liberan los dispositivos. Cada segundo se envía el estado, aunque no cambie, como señal de que la sesión sigue viva. Windows limita cada lectura completa a 10 segundos y cada escritura a 3 segundos; Android usa 10 segundos de inactividad de lectura y un vigilante de escrituras de 3 segundos. No son límites de latencia de audio.
+
+## Archivos para orientarte
+
+| Responsabilidad | Windows | Android |
+|---|---|---|
+| Interfaz y controles | `windows/Program.cs` | `MainActivity.java` |
+| Sesión TLS y trabajadores | `windows/Session.cs` | `Session.java` |
+| Permisos y generaciones | `windows/DuplexState.cs` | `DuplexState.java` |
+| API de audio inyectable | `windows/IAudioBackend.cs` | `AudioDevices.java` |
+| Dispositivos reales | `windows/WindowsAudioBackend.cs` | `AndroidAudio.java` |
+| Captura sin retorno propio | `windows/ProcessLoopbackCapture.cs` | Efecto nativo AEC opcional |
+| Persistencia de sesión al salir de la pantalla | Proceso de escritorio | `AudioService.java` |
+| Serialización | `windows/Protocol.cs` | `Protocol.java` |
+
+Los archivos Android están en `android/app/src/main/java/com/oscuma/audioshare/`. La interfaz no toma decisiones de red ni escribe audio directamente. Las interfaces de dispositivos permiten probar las sesiones reales con audio sintético, sin sustituir el protocolo ni el cifrado.
+
+## Captura y destinos Windows
+
+El modo de exclusión usa `ActivateAudioInterfaceAsync` y `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`. Captura las aplicaciones de todos los dispositivos de reproducción, excluyendo OscumaAudio Share y sus procesos hijos. Así no vuelve a enviar directamente el micrófono que la propia app reproduce. Requiere build 20348 o posterior.
+
+El modo de dispositivo usa WASAPI loopback con PCM48k/16bit/estéreo y conversión de formato de Windows. Si se usa simultáneamente con el micrófono, la salida de este debe ser diferente. Esa protección existe tanto en la interfaz como en la validación de la sesión; no se elimina para permitir una realimentación accidental.
+
+Un **destino de reproducción** no se convierte por sí solo en un **micrófono del sistema**. Para que otra app reciba la señal hace falta un cable/controlador virtual externo. La app lo trata como un dispositivo de reproducción normal; no instala ni distribuye controladores.
+
+## Ciclo de vida Android
+
+La sesión pertenece a un servicio en primer plano, no a la Activity. La Activity se vincula al servicio para mostrar y modificar el estado. Rotar, bloquear la pantalla o cambiar de app no reinicia una sesión ni vuelve a solicitar permiso por su cuenta.
+
+El servicio arranca por una acción del usuario con el tipo `connectedDevice`. Añade `microphone` solamente después de obtener permiso y activar el micrófono desde la pantalla visible; añade `mediaPlayback` al recibir audio. Una notificación permite desconectar. El servicio no se reinicia automáticamente después de que Android mate el proceso y se detiene al quitar la tarea de recientes. Un wakelock parcial se mantiene mientras el usuario tiene alguna dirección habilitada, y se libera al pausar o detener. Los fabricantes pueden imponer restricciones adicionales.
+
+La reducción de eco se solicita a `AcousticEchoCanceler` asociado a `AudioRecord`; se informa si está disponible/activo. No es un DSP propio ni sustituye el uso de auriculares.
+
+## Referencias de implementación
+
+- [Microsoft: Application Loopback Capture Sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/).
+- [Microsoft: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS](https://learn.microsoft.com/en-us/windows/win32/api/audioclientactivationparams/ns-audioclientactivationparams-audioclient_process_loopback_params).
+- [Android: tipos de servicio en primer plano](https://developer.android.com/develop/background-work/services/fgs/service-types).
+- [Android: AcousticEchoCanceler](https://developer.android.com/reference/android/media/audiofx/AcousticEchoCanceler).
+- [NAudio v2.2.1: WasapiCapture](https://github.com/naudio/NAudio/blob/v2.2.1/NAudio.Wasapi/WasapiCapture.cs).

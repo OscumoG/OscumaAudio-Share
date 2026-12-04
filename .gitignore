@@ -8,3 +8,6 @@
 *.suo
 *.jks
 *.keystore
+artifacts/
+.tests-out/
+*.class

@@ -13,8 +13,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - run: dotnet run --project tests/ProtocolSmoke.csproj
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test real Windows TLS against Java duplex session
+        shell: bash
+        run: bash scripts/test-duplex.sh
       - run: dotnet publish windows/OscumaAudioShare.csproj -c Release -r win-x64 --self-contained true -o publish/windows
+      - name: Include instructions and third party notices
+        shell: pwsh
+        run: |
+          Copy-Item README.md, THIRD_PARTY_NOTICES.md -Destination publish/windows/
+          $oasDotnetFolder = Split-Path (Get-Command dotnet).Source
+          Copy-Item (Join-Path $oasDotnetFolder 'LICENSE.txt') publish/windows/DOTNET-LICENSE.txt
+          Copy-Item (Join-Path $oasDotnetFolder 'ThirdPartyNotices.txt') publish/windows/DOTNET-ThirdPartyNotices.txt
       - uses: actions/upload-artifact@v4
         with:
           name: OscumaAudioShare-Windows-x64-alpha
@@ -31,12 +44,15 @@ jobs:
         with:
           gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - run: |
           mkdir -p /tmp/oas-tests
           javac -d /tmp/oas-tests android/app/src/main/java/com/oscuma/audioshare/Protocol.java tests/ProtocolSmoke.java
           java -cp /tmp/oas-tests com.oscuma.audioshare.ProtocolSmoke
-      - run: gradle -p android :app:assembleDebug --no-daemon
+      - run: gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: OscumaAudioShare-Android-debug-alpha

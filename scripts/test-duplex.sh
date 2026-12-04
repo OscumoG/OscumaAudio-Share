@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+test_classes="$(mktemp -d)"
+trap 'rm -rf -- "$test_classes"' EXIT
+java_source="$repo_root/android/app/src/main/java/com/oscuma/audioshare"
+javac -encoding UTF-8 --release 17 -d "$test_classes" \
+  "$java_source/Protocol.java" "$java_source/DuplexState.java" \
+  "$java_source/LatestAudioQueue.java" "$java_source/AudioDevices.java" \
+  "$java_source/Session.java" "$repo_root/tests/ProtocolSmoke.java" \
+  "$repo_root/tests/JavaDuplexPeer.java"
+java -cp "$test_classes" com.oscuma.audioshare.ProtocolSmoke
+dotnet run --project "$repo_root/tests/ProtocolSmoke.csproj" -- --java-classes "$test_classes"

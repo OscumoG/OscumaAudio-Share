@@ -5,5 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../windows/Protocol.cs" Link="Protocol.cs" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../windows/Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="../windows/DuplexState.cs" Link="DuplexState.cs" />
+    <Compile Include="../windows/IAudioBackend.cs" Link="IAudioBackend.cs" />
+    <Compile Include="../windows/Session.cs" Link="Session.cs" />
+  </ItemGroup>
 </Project>

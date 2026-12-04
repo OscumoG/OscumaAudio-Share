@@ -5,7 +5,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.1.0-alpha.1</Version>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Version>0.1.0-alpha.2</Version>
     <AssemblyName>OscumaAudioShare</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
