@@ -1,4 +1,4 @@
-# Pruebas y límites de la alpha.4
+# Pruebas y límites de la alpha.5
 
 ## Ejecutar las pruebas
 
@@ -8,7 +8,7 @@ Requisitos: .NET 8 SDK, JDK 17 o superior en PATH y bash (Git Bash sirve en Wind
 bash scripts/test-duplex.sh
 ```
 
-El script compila las clases Java de producción sin Android, ejecuta las pruebas de niveles Java, compila las mismas clases C# de sesión y preferencias usadas por Windows y conecta ambas implementaciones por TCP/TLS en loopback. Inyecta dispositivos de audio sintéticos; no enciende el micrófono del ordenador ni requiere Android/WASAPI para esta suite. El cifrado, emparejamiento, tramas y trabajadores de sesión son los de producción.
+El script compila las clases Java de producción sin Android, ejecuta las pruebas de niveles y estado del enlace Java, compila las mismas clases C# de sesión, preferencias y ADB usadas por Windows y conecta ambas implementaciones por TCP/TLS en loopback. Inyecta dispositivos de audio sintéticos y un ejecutor ADB simulado; no enciende el micrófono del ordenador ni requiere Android/WASAPI o un teléfono USB para esta suite. El cifrado, emparejamiento, tramas y trabajadores de sesión son los de producción.
 
 Para solo las validaciones C#:
 
@@ -35,23 +35,28 @@ dotnet run --project tests/ProtocolSmoke.csproj
 - Niveles Java: rangos independientes, restablecimiento, valores guardados con tipo/rango incorrecto y lectura concurrente de instantáneas completas. La identidad al 100 % se comprueba con los 65536 valores posibles de PCM16; también se prueban silencio, atenuación, saturación y lecturas parciales sin alterar la cola no leída del búfer.
 - Niveles C#: cambio del monitor sin reabrir su destino, independencia respecto al nivel enviado al teléfono y conservación del bloque original del micrófono. Incluye orden de muestras, saturación PCM16, silencio y rechazo de bloques incompletos.
 - Preferencias Windows: lectura inicial, guardado y reemplazo, recuperación de valores inválidos, JSON malformado, esquema desconocido y archivo excesivo. Se comprueba la lista exacta de campos persistidos para excluir permisos de sesión, activación del monitor y secretos.
+- Escucha del servidor limitada a `127.0.0.1` y sesión TLS C#/Java bidireccional real sobre esa dirección, verificando la restricción usada por el modo USB.
+- Enlace Android sin framework: USB siempre elige loopback; LAN conserva la dirección manual; Wi-Fi Direct exige una dirección del grupo. Se prueban generaciones, callbacks tardíos, cancelación y comprobación del peer antes de adquirir o liberar la propiedad de un grupo.
+- USB mediante ADB con ejecutor simulado: dispositivos autorizados/no disponibles, argumentos y selección por serie/transporte, creación y verificación, reutilización de mapeos existentes y conservación ante conflictos. También se cubren cambio de transporte al reconectar, cambio de destino, cancelación con resultado incierto y retirada limitada a un mapeo propio verificado.
 
-La suite se ejecuta en CI sobre Windows para incluir Schannel en el intercambio con Java; también se ejecutó localmente en Linux. La compilación local Windows se realiza con `EnableWindowsTargeting`; no ejecuta la interfaz ni WASAPI. Las pruebas de niveles usan el procesamiento y la validación de producción, pero no ejecutan `SharedPreferences`, los controles de la Activity ni `AudioTrack.setVolume` en un teléfono.
+La suite se ejecuta en CI sobre Windows para incluir Schannel en el intercambio con Java; también se ejecutó localmente en Linux. La compilación local Windows se realiza con `EnableWindowsTargeting`; no ejecuta la interfaz ni WASAPI. Las pruebas de niveles usan el procesamiento y la validación de producción, pero no ejecutan `SharedPreferences`, los controles de la Activity ni `AudioTrack.setVolume` en un teléfono. Las pruebas del enlace verifican las reglas de los helpers; no ejecutan emparejamiento WinRT, radios P2P, el ciclo de vida real de Android ni un cable USB.
 
 ## Compilación local y evidencia de CI
 
-Para la alpha.4 se completaron localmente la publicación Windows x64 autocontenida y `assembleDebug` de Android. `lintDebug` terminó con **0 errores y 25 avisos**. Se verificó la firma v2 del APK de depuración. Estas comprobaciones construyen y validan los paquetes; no ejecutan la interfaz Windows ni prueban audio físico.
+Para la alpha.5 se completaron localmente la compilación Windows con las proyecciones WinRT (**0 avisos y 0 errores**), `assembleDebug` de Android y la suite de sesiones TLS y nuevos helpers. `lintDebug` terminó con **0 errores y 40 avisos**. Estas comprobaciones no ejecutan la interfaz Windows ni prueban audio físico, Wi-Fi Direct o el túnel ADB en un teléfono.
 
-| Revisión | Comprobación | Estado confirmado al preparar la alpha.4 |
+| Revisión | Comprobación | Evidencia remota confirmada |
 |---|---|---|
-| `a583e51` · alpha.3 | Aplicaciones Windows y Android, incluida suite TLS Windows/Java | [Ejecución 47241998953 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47241998953) |
-| `8fee347` | Controlador x64, InfVerif `/w`, Inf2Cat y catálogo de desarrollo | [Ejecución 47244287795 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47244287795); paquete sin firma, hashes del manifiesto verificados |
+| `e2ae7db` · alpha.4 | Aplicaciones Windows y Android, incluida suite TLS Windows/Java | [Ejecución 47244766374 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47244766374) |
+| `e2ae7db` · alpha.4 | Pruebas nativas, controlador x64, InfVerif e Inf2Cat | [Ejecución 47244766296 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47244766296); paquete de controlador sin firma de distribución |
 
-Los cambios posteriores de la alpha.4 requieren su propia ejecución de CI. Una compilación o un test con dispositivos sintéticos no valida la captura audible ni la instalación del controlador.
+La tabla conserva evidencia de la alpha.4. Para una descarga de la alpha.5, comprueba el SHA indicado en `VERSION.txt` de su paquete y el resultado de esa misma revisión en el workflow [Build Windows and Android](https://github.com/OscumoG/OscumaAudio-Share/actions/workflows/build.yml) y la [PR #1](https://github.com/OscumoG/OscumaAudio-Share/pull/1). Los resultados locales descritos arriba no sustituyen esa comprobación remota. Una compilación o un test con dispositivos sintéticos no valida la captura audible, el emparejamiento físico ni la instalación del controlador.
 
 ## Controlador e instalación
 
 El proyecto [drivers/windows](../drivers/windows/README.md) tiene su propio workflow WDK y pruebas nativas del ring PCM. La preparación aplica cambios a una revisión fijada de SysVAD. Las pruebas del ring cubren bytes exactos, varios lectores, desbordamiento, silencio por falta de muestras e invalidación de generaciones; no cargan código kernel.
+
+La alpha.5 no modifica el controlador ni su contrato: mantiene versión **0.1.0.4 y ABI 1**. La evidencia WDK previa no equivale a una validación del controlador instalado ni de los nuevos enlaces de red.
 
 El harness `drivers/windows/tests/lifecycle_tests.py` extrae los cuerpos preparados de ambas funciones de asignación DMA y del destructor del stream. Los compila con g++ y ASan/UBSan usando sustitutos de las API de Windows. Los ocho casos de asignación correcta/fallida —incluidos MDL incompletos y errores de mapeo— y la comprobación de drenaje de callbacks antes de liberar el miniport pasaron localmente. Su ejecución también está incorporada al trabajo Linux del workflow del controlador. Prueba esos cuerpos de código; no ejecuta PortCls, IRQL, planificación concurrente real ni carga un controlador. Los comandos de preparación y ejecución están en [las instrucciones nativas](../drivers/windows/README.md).
 
@@ -82,6 +87,8 @@ Pendiente en un equipo Windows autorizado: firma de distribución, pertenencia a
 | Detener | Acción de la notificación y quitar de recientes | Conexión cerrada, micrófono liberado |
 | Caída de red | Cortar Wi-Fi o desconectar USB durante transmisión | Se detiene por error/timeout; no queda captura indefinida |
 | Eco | Auriculares; luego AEC opcional según dispositivo | Evaluar el efecto, sin asumir supresión garantizada |
-| Wi-Fi/USB | LAN, tethering USB y ADB reverse | Validar cada enlace por separado; no atribuir Wi-Fi Direct nativo |
+| Red local / USB compartido | Elegir la interfaz correcta y conectar por su IPv4 | Ambas direcciones funcionan sobre ese enlace; no se requiere depuración USB para compartir Internet por USB |
+| Wi-Fi Direct | Crear en Windows, buscar/enlazar desde Android, confirmar y conectar audio | Windows es propietario del grupo; IPv4 real en ambos extremos; sin captura antes de activarla. Verificar también pérdida de grupo y cierre antes/después de iniciar audio |
+| USB mediante ADB | Autorizar un teléfono por cable, prepararlo y probar retirada/reconexión | Sesión por loopback; otro teléfono o transporte exige preparación nueva; mapeos ajenos conservados. Comprobar también cierre con dispositivo desconectado |
 
-Todavía no se han medido latencia audible, deriva en sesiones largas, rendimiento energético ni compatibilidad con fabricantes/controladores. No se presentan las pruebas sintéticas como validación de hardware. Un búfer pequeño solicitado no garantiza una latencia equivalente.
+Estos casos de hardware están pendientes, incluido Wi-Fi Direct nativo, que se ofrece como experimental. Todavía no se han medido latencia audible, deriva en sesiones largas, rendimiento energético ni compatibilidad con fabricantes/controladores. No se presentan las pruebas sintéticas como validación de hardware. Un búfer pequeño solicitado no garantiza una latencia equivalente. Consulta [cómo preparar cada conexión](connections.md) antes de realizar estas pruebas.

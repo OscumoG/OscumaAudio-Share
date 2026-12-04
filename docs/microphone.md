@@ -4,7 +4,9 @@ OscumaAudio separa la captura del audio del PC de la publicación de la voz del 
 
 ## Estado de la implementación
 
-La alpha.4 incluye el puente C#, el contrato KS, el código del controlador, su proyecto de preparación/compilación WDK y el instalador. Aún no incluye un paquete firmado de distribución ni una prueba audible del controlador en Windows. El resultado WDK se verifica por separado de las apps; consulta [la evidencia y sus límites](testing.md). Sin ese paquete, la interfaz permite escuchar el PC y usar el monitor opcional; no anuncia una entrada lista para Discord o juegos.
+La alpha.5 incluye el puente C#, el contrato KS, el código del controlador, su proyecto de preparación/compilación WDK y el instalador. Aún no incluye un paquete firmado de distribución ni una prueba audible del controlador en Windows. El resultado WDK se verifica por separado de las apps; consulta [la evidencia y sus límites](testing.md). Sin ese paquete, la interfaz permite escuchar el PC y usar el monitor opcional; no anuncia una entrada lista para Discord o juegos.
+
+Las nuevas conexiones Wi-Fi Direct y USB mediante ADB cambian el enlace de red, no el recorrido del sonido: el controlador conserva **versión 0.1.0.4 y ABI 1**. La escucha del PC sigue usando WASAPI sin una salida virtual y no requiere instalar esta entrada.
 
 El controlador deriva de SysVAD con un solo endpoint de captura. No registra un endpoint de reproducción, no requiere redirigir la salida predeterminada de Windows y no utiliza un controlador de otro producto. El proyecto y sus modificaciones están bajo MS-PL; véase [el proyecto nativo](../drivers/windows/README.md).
 

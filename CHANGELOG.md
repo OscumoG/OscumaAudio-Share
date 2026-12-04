@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.1.0-alpha.5
+
+- Selector de conexión en Windows y Android: red local/USB compartido, Wi-Fi Direct y USB mediante ADB. Las dos direcciones de audio conservan sus interruptores, niveles y funcionamiento simultáneo.
+- Wi-Fi Direct nativo: Windows crea el grupo como propietario; Android descubre equipos e inicia el emparejamiento PBC. Windows solicita confirmación del teléfono antes de aceptarlo. Se usan las direcciones IPv4 reales del grupo, sin una IP fija ni introducción manual en Android.
+- El servidor escucha en la IP local del grupo para Wi-Fi Direct y en `127.0.0.1` para USB mediante ADB. El modo red local conserva la escucha en las interfaces IPv4 del PC. Preparar el enlace no abre dispositivos de audio ni sustituye el código de emparejamiento TLS.
+- USB asistido desde Windows: detección o selección de `adb.exe`, búsqueda de teléfonos autorizados, preparación y retirada del túnel para el puerto seleccionado. Android usa loopback automáticamente. Android Platform-Tools no se incluye; se necesitan depuración USB y autorización del teléfono.
+- Los mapeos ADB preexistentes compatibles se reutilizan sin adquirir su propiedad; los incompatibles no se sobrescriben. La retirada de uno creado por la app comprueba dispositivo, transporte y destino. ADB no ofrece retirada condicional atómica; un cierre con tiempo límite puede dejar pendiente un mapeo sin servidor de audio activo.
+- Cierre y cancelación de solicitudes Wi-Fi Direct, descarte de callbacks antiguos y liberación de recursos propios. Android conserva la negociación y el grupo mediante un servicio en primer plano al pulsar **Enlazar PC**, incluso antes de conectar el audio; su notificación permite desconectar. La pérdida del enlace detiene la sesión.
+- Pruebas de selección de dirección, generaciones y propiedad del grupo Android; pruebas de preparación/retirada ADB con ejecutor simulado; sesión TLS real C#/Java con comprobación de escucha limitada a loopback.
+- Objetivo Windows actualizado a `net8.0-windows10.0.19041.0` para las proyecciones WinRT. [Nueva guía de conexiones](docs/connections.md) con las rutas y los controles de ambas aplicaciones.
+
+**Estado de validación:** código compilado y pruebas locales de transporte y helpers completadas; Wi-Fi Direct sigue **experimental hasta su validación en hardware**. USB mediante ADB no es USB Accessory nativo. El audio del PC sigue sin necesitar una salida virtual. El controlador del micrófono no cambia: versión 0.1.0.4, ABI 1, firma de distribución y pruebas en Windows pendientes. [Detalle de pruebas y CI](docs/testing.md).
+
 ## 0.1.0-alpha.4
 
 - Android: ganancia del micrófono de 0 a 200 % y volumen del audio PC de 0 a 100 %, con porcentajes visibles, cambios en vivo y restablecimiento al 100 %.

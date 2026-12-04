@@ -10,6 +10,9 @@
     <Compile Include="../windows/AudioRoutingOptions.cs" Link="AudioRoutingOptions.cs" />
     <Compile Include="../windows/AudioLevels.cs" Link="AudioLevels.cs" />
     <Compile Include="../windows/AppPreferences.cs" Link="AppPreferences.cs" />
+    <Compile Include="../windows/UsbAdbClient.cs" Link="UsbAdbClient.cs" />
+    <Compile Include="../windows/UsbAdbDiscovery.cs" Link="UsbAdbDiscovery.cs" />
+    <Compile Include="../windows/UsbAdbProcess.cs" Link="UsbAdbProcess.cs" />
     <Compile Include="../windows/MicrophoneProtocol.cs" Link="MicrophoneProtocol.cs" />
     <Compile Include="../scripts/windows/MicrophoneDriverInstaller.cs" Link="MicrophoneDriverInstaller.cs" />
     <Compile Include="../windows/DuplexState.cs" Link="DuplexState.cs" />

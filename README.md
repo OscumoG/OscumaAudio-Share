@@ -1,10 +1,12 @@
 # OscumaAudio Share
 
-**v0.1.0-alpha.4 · Windows + Android · audio en ambas direcciones**
+**v0.1.0-alpha.5 · Windows + Android · audio en ambas direcciones**
 
 Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, el proyecto incorpora una entrada propia: **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 
 **Estado de esta alpha:** las aplicaciones Windows y Android se compilan y el transporte bidireccional tiene pruebas automáticas. El código del micrófono propio, su puente y el instalador están incluidos, pero **todavía no se distribuye un paquete de controlador firmado y validado en hardware**. Sin él, puedes escuchar el PC y probar la monitorización de voz; el teléfono aún no aparecerá como micrófono del sistema. La interfaz muestra esta diferencia y no ofrece instalar un paquete ausente.
+
+Esta revisión incorpora **Wi-Fi Direct nativo y preparación de USB mediante ADB desde la interfaz**. Wi-Fi Direct es experimental hasta completar pruebas con adaptadores y teléfonos reales. USB mediante ADB requiere Android Platform-Tools instalado por separado, depuración USB y autorización del teléfono; no es un protocolo USB Accessory nativo.
 
 ## Las dos rutas
 
@@ -18,7 +20,8 @@ La voz no tiene que pasar por una salida de reproducción para llegar a la entra
 
 ## Qué incluye
 
-- Aplicación Windows en C#/.NET 8 y APK Android nativo, desde Android 8.0 (API 26).
+- Aplicación Windows x64 en C#/.NET 8, con objetivo Windows 10 2004 (build 19041) o posterior, y APK Android nativo desde Android 8.0 (API 26).
+- Selector de red local/USB compartido, Wi-Fi Direct o USB mediante ADB. Preparar el enlace conserva el audio apagado.
 - Controles independientes de micrófono y audio PC, **Activar ambos** y **Pausar todo**.
 - Niveles ajustables durante la sesión, restablecimiento al 100 % y preferencias locales para la siguiente apertura.
 - Captura, entrega de audio, recepción de red y envío de red en trabajadores independientes.
@@ -31,10 +34,12 @@ La voz no tiene que pasar por una salida de reproducción para llegar a la entra
 
 ## Empezar con el audio del PC
 
-1. En Windows, deja **Escucharme en el PC** apagado. Elige la salida que deseas capturar, o deja la captura de todas las aplicaciones si está disponible.
+1. Conecta ambos dispositivos a la misma red local. En Windows elige **Red local / USB compartido**, deja **Escucharme en el PC** apagado y selecciona la salida que deseas capturar, o la captura de todas las aplicaciones si está disponible.
 2. Pulsa **Iniciar servidor** y copia el código de emparejamiento.
-3. En Android introduce la IP del PC, puerto (49821 por defecto) y código. Conecta ambos dispositivos a la misma red local.
+3. En Android elige **Red local / IP manual** e introduce la IP del PC que muestra Windows para esa red, el puerto (49821 por defecto) y el código.
 4. Conecta Android y activa solo **audio del PC** en ambos extremos. No hace falta instalar el micrófono propio ni conceder permiso de micrófono para esta dirección.
+
+Para conectar sin una red compartida o mediante cable, sigue la [guía de conexiones](docs/connections.md). Los controles de audio funcionan igual en las tres rutas.
 
 ### Micrófono y audio al mismo tiempo
 
@@ -83,18 +88,21 @@ Usa auriculares en el teléfono para reducir el eco acústico. La exclusión de 
 
 ## Conexión Wi-Fi y USB
 
-La versión actual usa IP manual sobre TCP. El enlace puede ser una red local que permita comunicar ambos dispositivos. Para USB existen dos rutas de prueba:
+| Ruta | Preparación | Dirección utilizada |
+|---|---|---|
+| Red local / USB compartido | Misma red Wi-Fi, o **Compartir Internet por USB** activado en Android; introducir la IP manualmente | IP de la interfaz de Windows que comunica con el teléfono |
+| Wi-Fi Direct · experimental | **Crear enlace Wi-Fi Direct** en Windows; **Buscar PCs cercanos** y **Enlazar PC** en Android; confirmar el teléfono en Windows | IPv4 real del grupo, obtenida automáticamente; Windows actúa como propietario del grupo |
+| USB mediante ADB | **Detectar ADB instalado** o **Seleccionar adb.exe**, **Buscar teléfonos USB** y **Preparar USB** en Windows | Android conecta a `127.0.0.1`; ADB lo dirige al servidor Windows, también limitado a loopback |
 
-- **Tethering USB:** activar compartir Internet por USB en Android y usar la IP de esa interfaz de Windows. La transmisión usa el enlace local; compatibilidad y configuración dependen del teléfono.
-- **ADB reverse para desarrollo:** con depuración USB autorizada, ejecutar `adb reverse tcp:49821 tcp:49821` y conectar Android a `127.0.0.1`, puerto `49821`.
+El código de emparejamiento, TLS y los permisos independientes de micrófono y audio PC se mantienen en todas las rutas. En Wi-Fi Direct el servidor escucha solo en la IP local del grupo; en USB mediante ADB, solo en `127.0.0.1`. El modo red local escucha en las interfaces IPv4 del PC: permite la aplicación en el cortafuegos únicamente para la red que vas a usar.
 
-No incluye aún Wi-Fi Direct nativo, descubrimiento automático ni protocolo USB nativo. El servidor está pensado para red local; si Windows pregunta por el cortafuegos, permite la aplicación en tu red privada.
+La [guía de conexiones](docs/connections.md) explica los permisos, el cierre de enlaces y la conservación de mapeos ADB existentes. La app no incluye `adb.exe` ni modifica grupos Wi-Fi Direct ajenos.
 
 ## Compilar
 
 ### Aplicación Windows
 
-.NET 8 SDK:
+.NET 8 SDK; el proyecto usa `net8.0-windows10.0.19041.0` para acceder a las API WinRT de Wi-Fi Direct. Esta revisión tiene como versión mínima Windows 10 2004 (build 19041):
 
 ```powershell
 dotnet build windows/OscumaAudioShare.csproj -c Release
@@ -122,6 +130,6 @@ Consulta [las pruebas y sus límites](docs/testing.md). GitHub Actions construye
 
 ## Recorrido por el código y pendientes
 
-Lee [la arquitectura](docs/architecture.md), [el protocolo de red](docs/protocol.md) y [el registro de cambios](CHANGELOG.md).
+Lee [las conexiones](docs/connections.md), [la arquitectura](docs/architecture.md), [el protocolo de red](docs/protocol.md) y [el registro de cambios](CHANGELOG.md).
 
-Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles en hardware; Wi-Fi Direct/USB nativos; Opus, sincronización de relojes y DSP avanzado; perfiles/configuración extensa; instalador final y Linux. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.
+Pendiente: validar el controlador en Windows y completar su firma/distribución; pruebas audibles y de Wi-Fi Direct/USB en hardware; USB Accessory nativo sin depuración; Opus, sincronización de relojes y DSP avanzado; perfiles/configuración extensa; instalador final y Linux. El controlador mantiene la versión 0.1.0.4 y ABI 1. Las pruebas sintéticas no miden latencia audible ni compatibilidad de dispositivos.

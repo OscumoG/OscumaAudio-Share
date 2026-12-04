@@ -25,3 +25,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## .NET
 
 El paquete Windows autocontenido también incluye el runtime de .NET y sus avisos de licencia, copiados al paquete como DOTNET-LICENSE.txt y DOTNET-ThirdPartyNotices.txt.
+
+## Windows Runtime: Microsoft.Windows.SDK.NET.Ref
+
+La aplicación usa el targeting pack `Microsoft.Windows.SDK.NET.Ref` para llamar las API Wi-Fi Direct de Windows desde .NET 8. La compilación de la alpha.5 resuelve la versión `10.0.19041.56` y conserva sin modificar `Microsoft.Windows.SDK.NET.dll` y `WinRT.Runtime.dll` junto a la aplicación.
+
+© Microsoft Corporation. All rights reserved.
+
+Este paquete se rige por los [términos del SDK de Windows](https://aka.ms/WinSDKLicenseURL), indicados en su metadata NuGet. La [lista oficial de redistribución, sección Microsoft.Windows.SDK.NET.Ref](https://learn.microsoft.com/en-us/legal/windows-sdk/redist#microsoftwindowssdknetref), incluye estas bibliotecas para permitir llamadas WinRT desde una aplicación. No se distribuyen las herramientas de desarrollo ni el SDK completo.
+
+El código de [C#/WinRT](https://github.com/microsoft/CsWinRT), del que procede `WinRT.Runtime`, está disponible con [licencia MIT](https://github.com/microsoft/CsWinRT/blob/master/LICENSE), Copyright (c) Microsoft Corporation. Se conserva también su texto en `docs/licenses/CsWinRT-LICENSE.txt`.
+
+## Android Platform-Tools / ADB
+
+El asistente USB llama una instalación de `adb.exe` seleccionada o localizada en el equipo del usuario. No se incluye ni se descarga ADB en los paquetes de OscumaAudio Share. Android Platform-Tools se obtiene de [Android Developers](https://developer.android.com/tools/releases/platform-tools) bajo sus propios términos.

@@ -9,15 +9,24 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.provider.Settings;
 import android.text.InputType;
+import android.view.View;
 import android.widget.*;
 
 public final class MainActivity extends Activity implements AudioService.Listener {
-    private static final int MIC_PERMISSION = 20, NOTIFICATION_PERMISSION = 21;
+    private static final int MIC_PERMISSION = 20, NOTIFICATION_PERMISSION = 21, DIRECT_PERMISSION = 22;
     private EditText host, port, code;
     private Button connect, both, resetLevels;
     private Switch mic, receive, echo;
     private SeekBar microphoneGain, playbackVolume;
+    private Spinner transport, directPeers;
+    private ArrayAdapter<WifiDirectLink.Peer> directPeersAdapter;
+    private LinearLayout directPanel;
+    private Button directSearch, directConnect, directDisconnect;
+    private TextView transportHint, directStatus;
+    private ConnectionMode selectedMode = ConnectionMode.LAN;
+    private String manualAddress = "";
     private TextView status, micStatus, audioStatus, echoStatus, microphoneGainLabel, playbackVolumeLabel;
     private AudioService service;
     private boolean bound, updating, visible;
@@ -37,11 +46,37 @@ public final class MainActivity extends Activity implements AudioService.Listene
         int p = (int) (20 * getResources().getDisplayMetrics().density); root.setPadding(p, p, p, p);
         ScrollView scroll = new ScrollView(this); scroll.addView(root);
         TextView title = label(root, "OscumaAudio Share"); title.setTextSize(25);
-        label(root, "Windows + Android · v0.1.0-alpha.4");
+        label(root, "Windows + Android · v0.1.0-alpha.5");
+        label(root, "Conexión con Windows");
+        transport = new Spinner(this); transport.setSaveEnabled(false);
+        ArrayAdapter<ConnectionMode> modes = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, ConnectionMode.values());
+        modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); transport.setAdapter(modes); root.addView(transport);
+        if (state != null) try { selectedMode = ConnectionMode.fromId(state.getInt("connectionMode", 0)); }
+        catch (IllegalArgumentException ignored) { selectedMode = ConnectionMode.LAN; }
+        transport.setSelection(selectedMode.ordinal());
+        transportHint = label(root, "");
+        directPanel = new LinearLayout(this); directPanel.setOrientation(LinearLayout.VERTICAL); root.addView(directPanel);
+        label(directPanel, "1. Activa el anfitrión Wi-Fi Direct en Windows. 2. Busca y enlaza el PC; confirma allí. 3. Inicia el servidor de Windows y copia su código para conectar el audio.");
+        directSearch = new Button(this); directSearch.setText("Buscar PCs cercanos"); directPanel.addView(directSearch);
+        directPeers = new Spinner(this); directPeers.setSaveEnabled(false);
+        directPeersAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item);
+        directPeersAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        directPeers.setAdapter(directPeersAdapter); directPanel.addView(directPeers);
+        directConnect = new Button(this); directConnect.setText("Enlazar PC"); directPanel.addView(directConnect);
+        directDisconnect = new Button(this); directDisconnect.setText("Cerrar enlace Wi-Fi Direct"); directPanel.addView(directDisconnect);
+        directStatus = label(directPanel, "Preparando Wi-Fi Direct…");
+        Button wifiSettings = new Button(this); wifiSettings.setText("Ajustes Wi-Fi"); directPanel.addView(wifiSettings);
+        wifiSettings.setOnClickListener(v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
+        if (Build.VERSION.SDK_INT <= 32) {
+            label(directPanel, "Esta versión de Android necesita permiso de ubicación precisa y Ubicación activada para buscar dispositivos. OscumaAudio no calcula tu ubicación.");
+            Button locationSettings = new Button(this); locationSettings.setText("Ajustes de ubicación"); directPanel.addView(locationSettings);
+            locationSettings.setOnClickListener(v -> openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        }
+        label(directPanel, "Al pulsar Enlazar PC se mantiene la conexión aunque cambies de app para copiar el código. La notificación permite desconectar; el audio sigue apagado hasta que lo actives.");
         label(root, "Dirección IP del PC");
         host = new EditText(this); host.setSingleLine(true); host.setHint("192.168.1.100");
         host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); root.addView(host);
-        host.setText(getPreferences(MODE_PRIVATE).getString("host", ""));
+        manualAddress = getPreferences(MODE_PRIVATE).getString("host", ""); host.setText(manualAddress);
         label(root, "Puerto TCP");
         port = new EditText(this); port.setSingleLine(true); port.setInputType(InputType.TYPE_CLASS_NUMBER);
         port.setText(getPreferences(MODE_PRIVATE).getString("port", String.valueOf(Protocol.DEFAULT_PORT))); root.addView(port);
@@ -81,6 +116,34 @@ public final class MainActivity extends Activity implements AudioService.Listene
             if (service != null) service.setAudioLevels(AudioLevels.DEFAULT_PERCENT, AudioLevels.DEFAULT_PERCENT);
         });
         connect.setOnClickListener(v -> { if (service != null && service.isRunning()) service.disconnect(); else begin(); });
+        transport.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (updating) return;
+                ConnectionMode next = ConnectionMode.fromId(position);
+                if (service != null && service.isRunning()) { transport.setSelection(service.connectionMode().ordinal()); return; }
+                if (next != selectedMode) {
+                    if (selectedMode == ConnectionMode.LAN) manualAddress = host.getText().toString();
+                    if (selectedMode == ConnectionMode.WIFI_DIRECT && service != null) service.disconnectDirect();
+                    selectedMode = next;
+                    if (next == ConnectionMode.LAN) host.setText(manualAddress);
+                }
+                renderTransport();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        directSearch.setOnClickListener(v -> discoverDirect());
+        directConnect.setOnClickListener(v -> {
+            if (service == null || service.isRunning() || !visible || selectedMode != ConnectionMode.WIFI_DIRECT) return;
+            if (!(directPeers.getSelectedItem() instanceof WifiDirectLink.Peer)) return;
+            WifiDirectLink.Peer peer = (WifiDirectLink.Peer) directPeers.getSelectedItem();
+            try {
+                startForegroundService(new Intent(this, AudioService.class).setAction(AudioService.CONNECT_DIRECT)
+                        .putExtra("peer", peer.address));
+                directConnect.setEnabled(false);
+                requestNotificationPermission();
+            } catch (RuntimeException e) { directStatus.setText("No se pudo iniciar el enlace: " + e.getMessage()); }
+        });
+        directDisconnect.setOnClickListener(v -> { if (service != null) service.disconnectDirect(); });
         setContentView(scroll); renderDisconnected();
     }
 
@@ -108,21 +171,76 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
     private int checkboxFlags() { return (mic.isChecked() ? 1 : 0) | (receive.isChecked() ? 2 : 0); }
 
+    private void openSettings(String action) {
+        try { startActivity(new Intent(action)); }
+        catch (RuntimeException e) { directStatus.setText("No se pudieron abrir los ajustes: " + e.getMessage()); }
+    }
+    private void discoverDirect() {
+        if (service == null || service.isRunning() || !visible || selectedMode != ConnectionMode.WIFI_DIRECT) return;
+        if (checkSelfPermission(WifiDirectLink.runtimePermission()) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(WifiDirectLink.runtimePermissions(), DIRECT_PERMISSION); return;
+        }
+        service.discoverDirect();
+    }
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+    }
+    private void renderTransport() {
+        boolean running = service != null && service.isRunning();
+        transport.setEnabled(!running);
+        directPanel.setVisibility(selectedMode == ConnectionMode.WIFI_DIRECT ? View.VISIBLE : View.GONE);
+        host.setEnabled(!running && selectedMode == ConnectionMode.LAN);
+        if (selectedMode == ConnectionMode.LAN) {
+            transportHint.setText("Conecta PC y teléfono a la misma red. También admite la IP del enlace de tethering USB.");
+        } else if (selectedMode == ConnectionMode.USB_ADB) {
+            transportHint.setText("Conecta el cable USB, habilita y autoriza Depuración USB. En Windows elige USB y pulsa Preparar USB. Usa el mismo puerto y el código del servidor; este modo utiliza ADB reverse.");
+            host.setText("127.0.0.1");
+        } else {
+            transportHint.setText("Enlace directo con el PC, sin router. El emparejamiento Wi-Fi y el código de audio son pasos separados.");
+            WifiDirectLink.Snapshot link = service == null ? null : service.directLink();
+            host.setText(link == null ? "" : link.serverAddress);
+            directStatus.setText(link == null ? "Preparando Wi-Fi Direct…" : link.message);
+            directSearch.setEnabled(!running && link != null && link.supported && !link.busy && !link.ready);
+            directConnect.setEnabled(!running && link != null && !link.ready && (!link.busy || link.searching) && !link.peers.isEmpty());
+            directPeers.setEnabled(directConnect.isEnabled());
+            directDisconnect.setEnabled(link != null && (link.ready || link.busy || !link.peers.isEmpty()));
+            updateDirectPeers(link == null ? java.util.Collections.emptyList() : link.peers);
+        }
+        connect.setEnabled(service != null && (running || selectedMode != ConnectionMode.WIFI_DIRECT || service.directLink().ready));
+    }
+    private void updateDirectPeers(java.util.List<WifiDirectLink.Peer> peers) {
+        boolean same = directPeersAdapter.getCount() == peers.size();
+        for (int i = 0; same && i < peers.size(); i++) same = directPeersAdapter.getItem(i).toString().equals(peers.get(i).toString());
+        if (same) return;
+        WifiDirectLink.Peer selected = (WifiDirectLink.Peer) directPeers.getSelectedItem();
+        int selectedIndex = 0;
+        directPeersAdapter.setNotifyOnChange(false); directPeersAdapter.clear();
+        for (int i = 0; i < peers.size(); i++) {
+            WifiDirectLink.Peer peer = peers.get(i); directPeersAdapter.add(peer);
+            if (selected != null && selected.address.equalsIgnoreCase(peer.address)) selectedIndex = i;
+        }
+        directPeersAdapter.notifyDataSetChanged();
+        if (!peers.isEmpty()) directPeers.setSelection(selectedIndex);
+    }
+
     private void begin() {
         if (service == null || !visible) return;
         try {
-            String address = host.getText().toString().trim();
+            String address = selectedMode.serverAddress(host.getText().toString(), service.directLink().serverAddress);
             int number = Integer.parseInt(port.getText().toString().trim());
             String pair = code.getText().toString().trim();
             if (address.isEmpty() || number < 1024 || number > 65535) throw new IllegalArgumentException("IP o puerto inválido");
             if (!pair.matches("[0-9a-fA-F]{32}:[0-9a-fA-F]{64}")) throw new IllegalArgumentException("Código de emparejamiento inválido");
-            getPreferences(MODE_PRIVATE).edit().putString("host", address).putString("port", String.valueOf(number))
-                    .putBoolean("echo", echo.isChecked()).apply();
+            android.content.SharedPreferences.Editor saved = getPreferences(MODE_PRIVATE).edit()
+                    .putString("port", String.valueOf(number)).putBoolean("echo", echo.isChecked());
+            if (selectedMode == ConnectionMode.LAN) { manualAddress = address; saved.putString("host", address); }
+            saved.apply();
             Intent intent = new Intent(this, AudioService.class).setAction(AudioService.CONNECT)
-                    .putExtra("host", address).putExtra("port", number).putExtra("code", pair).putExtra("echo", echo.isChecked());
+                    .putExtra("host", address).putExtra("port", number).putExtra("code", pair).putExtra("echo", echo.isChecked())
+                    .putExtra("mode", selectedMode.ordinal());
             startForegroundService(intent); status.setText("Conectando…"); connect.setEnabled(false);
-            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+            requestNotificationPermission();
         } catch (Exception e) { status.setText(e.getMessage()); }
     }
 
@@ -144,6 +262,11 @@ public final class MainActivity extends Activity implements AudioService.Listene
         if (service != source) return;
         boolean running = source.isRunning(), ready = source.isConnected();
         updating = true;
+        if (running || source.keepsDirectLink()) {
+            selectedMode = running ? source.connectionMode() : ConnectionMode.WIFI_DIRECT;
+            transport.setSelection(selectedMode.ordinal());
+            if (running) host.setText(source.address());
+        }
         mic.setChecked((source.localFlags() & 1) != 0); receive.setChecked((source.localFlags() & 2) != 0);
         AudioLevels.Snapshot levels = source.audioLevels();
         microphoneGain.setProgress(levels.microphonePercent); playbackVolume.setProgress(levels.playbackPercent);
@@ -159,6 +282,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         status.setText(source.message());
         if (!source.echoInfo().isEmpty()) echoStatus.setText(source.echoInfo());
         if (!running) pendingPermissionFlags = -1;
+        renderTransport();
     }
 
     private String direction(AudioService source, int flag) {
@@ -172,10 +296,17 @@ public final class MainActivity extends Activity implements AudioService.Listene
         microphoneGain.setEnabled(service != null); playbackVolume.setEnabled(service != null); resetLevels.setEnabled(service != null);
         host.setEnabled(true); port.setEnabled(true); code.setEnabled(true); echo.setEnabled(true);
         connect.setText("Conectar"); status.setText("Desconectado");
+        renderTransport();
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == DIRECT_PERMISSION) {
+            if (!visible || service == null || selectedMode != ConnectionMode.WIFI_DIRECT) return;
+            if (checkSelfPermission(WifiDirectLink.runtimePermission()) == PackageManager.PERMISSION_GRANTED) discoverDirect();
+            else directStatus.setText("Sin permiso para descubrir Wi-Fi Direct; puedes usar red local o USB");
+            return;
+        }
         if (request != MIC_PERMISSION) return;
         int requested = pendingPermissionFlags; pendingPermissionFlags = -1;
         if (service == null || !service.isConnected() || !visible || requested < 0) return;
@@ -188,9 +319,13 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
     @Override protected void onStop() {
         visible = false; pendingPermissionFlags = -1;
-        if (service != null) service.observe(null);
+        if (service != null) { service.observe(null); service.pauseDirectDiscovery(); }
         service = null;
         if (bound) { unbindService(binding); bound = false; }
         super.onStop();
+    }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("connectionMode", selectedMode.ordinal());
+        super.onSaveInstanceState(state);
     }
 }

@@ -26,15 +26,19 @@ internal sealed class ServerSession
 
     public string PairCode => secret + ":" + certificate.GetCertHashString(HashAlgorithmName.SHA256);
     public int ListeningPort { get; private set; }
+    internal IPAddress ListeningAddress { get; private set; } = IPAddress.None;
     internal DuplexSnapshot State => state.Snapshot;
     // Contadores de transporte para diagnóstico; no representan latencia audible.
     internal long DesktopFramesSent => Interlocked.Read(ref desktopFramesSent);
     internal bool DesktopWritePending => Volatile.Read(ref desktopWritePending) != 0;
 
-    public ServerSession(int port, IAudioBackend audio, Action<string> status)
+    public ServerSession(int port, IAudioBackend audio, Action<string> status, IPAddress? listenAddress = null)
     {
+        listenAddress ??= IPAddress.Any;
+        if (listenAddress.AddressFamily != AddressFamily.InterNetwork)
+            throw new ArgumentException("La conexión requiere una dirección IPv4.", nameof(listenAddress));
         this.audio = audio; this.status = status;
-        listener = new TcpListener(IPAddress.Any, port);
+        listener = new TcpListener(listenAddress, port);
         using RSA rsa = RSA.Create(2048);
         var req = new CertificateRequest("CN=OscumaAudio Share", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
@@ -71,7 +75,9 @@ internal sealed class ServerSession
             lock (lifetime)
             {
                 ct.ThrowIfCancellationRequested();
-                listener.Start(1); ListeningPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+                listener.Start(1);
+                var endpoint = (IPEndPoint)listener.LocalEndpoint;
+                ListeningPort = endpoint.Port; ListeningAddress = endpoint.Address;
             }
             status("Esperando Android…");
             using TcpClient accepted = await listener.AcceptTcpClientAsync(ct);

@@ -4,6 +4,7 @@ await ProtocolTests.Run();
 StateTests.Run();
 RoutingTests.Run();
 AudioPreferencesTests.Run();
+await UsbAdbTests.Run();
 MicrophoneProtocolTests.Run();
 InstallerTests.Run();
 Console.WriteLine("PASS C# framing, validation and independent direction lifetimes");

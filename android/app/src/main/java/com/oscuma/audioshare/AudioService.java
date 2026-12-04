@@ -21,6 +21,7 @@ import android.os.PowerManager;
 /** Keeps an explicitly started session alive across screen lock and Activity recreation. */
 public final class AudioService extends Service implements Session.Events {
     static final String CONNECT = "com.oscuma.audioshare.CONNECT";
+    static final String CONNECT_DIRECT = "com.oscuma.audioshare.CONNECT_DIRECT";
     private static final String STOP = "com.oscuma.audioshare.STOP";
     private static final String CHANNEL = "audio_session";
     private static final int NOTIFICATION = 1;
@@ -39,10 +40,14 @@ public final class AudioService extends Service implements Session.Events {
     private String message = "Desconectado", echoInfo = "", address = "";
     private boolean echoRequested;
     private AudioLevels levels = new AudioLevels();
+    private WifiDirectLink directLink;
+    private ConnectionMode connectionMode = ConnectionMode.LAN;
+    private boolean directForeground;
 
     @Override public void onCreate() {
         super.onCreate();
         levels = loadAudioLevels(this);
+        directLink = new WifiDirectLink(this, this::directChanged);
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Sesión de audio", NotificationManager.IMPORTANCE_LOW);
         channel.setDescription("Conexión de audio con el PC y botón para detenerla");
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
@@ -60,6 +65,25 @@ public final class AudioService extends Service implements Session.Events {
     String echoInfo() { return echoInfo; }
     String address() { return address; }
     boolean echoRequested() { return echoRequested; }
+    ConnectionMode connectionMode() { return connectionMode; }
+    boolean keepsDirectLink() { return directForeground; }
+    WifiDirectLink.Snapshot directLink() { return directLink.snapshot(); }
+    void discoverDirect() { if (session == null) directLink.discover(); }
+    void disconnectDirect() {
+        if (session != null && connectionMode == ConnectionMode.WIFI_DIRECT) finish("Enlace Wi-Fi Direct cerrado");
+        directForeground = false;
+        directLink.disconnect();
+        if (session == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
+        publish();
+    }
+    void pauseDirectDiscovery() { directLink.pauseDiscovery(); }
+    private void directChanged(WifiDirectLink.Snapshot link) {
+        if (session != null && connectionMode == ConnectionMode.WIFI_DIRECT && !link.ready)
+            finish("Se perdió el enlace Wi-Fi Direct: " + link.message);
+        else if (session == null && directForeground && !link.busy && !link.ready)
+            finish(link.message);
+        else publish();
+    }
     AudioLevels.Snapshot audioLevels() { return levels.snapshot(); }
 
     static AudioLevels loadAudioLevels(Context context) {
@@ -78,13 +102,20 @@ public final class AudioService extends Service implements Session.Events {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || STOP.equals(intent.getAction())) { disconnect(); return START_NOT_STICKY; }
+        if (CONNECT_DIRECT.equals(intent.getAction())) {
+            prepareDirect(intent.getStringExtra("peer"));
+            return START_NOT_STICKY;
+        }
         if (!CONNECT.equals(intent.getAction())) return START_NOT_STICKY;
         if (session != null) { promote(localFlags); return START_NOT_STICKY; }
         try {
             // The connecting/idle peer is a network-connected external device, not a microphone.
             // A microphone foreground type is added only by setFlags from the visible Activity.
             promote(0);
-            address = intent.getStringExtra("host");
+            connectionMode = ConnectionMode.fromId(intent.getIntExtra("mode", ConnectionMode.LAN.ordinal()));
+            // Resolve again in the service: a stale Activity/IP cannot route a
+            // P2P session through LAN after its selected link has disappeared.
+            address = connectionMode.serverAddress(intent.getStringExtra("host"), directLink.snapshot().serverAddress);
             echoRequested = intent.getBooleanExtra("echo", false);
             Session next = new Session(address, intent.getIntExtra("port", Protocol.DEFAULT_PORT),
                     intent.getStringExtra("code"), echoRequested, new AndroidAudio(this, levels), this);
@@ -94,6 +125,29 @@ public final class AudioService extends Service implements Session.Events {
             publish(); next.start();
         } catch (Exception e) { finish("No se pudo conectar: " + e.getMessage()); }
         return START_NOT_STICKY; // Never restart microphone capture after process death.
+    }
+
+    private void prepareDirect(String address) {
+        // CONNECT_DIRECT is explicitly started from the visible Enlazar PC
+        // button. Its foreground type is connectedDevice only: no Session,
+        // microphone permission, capture device or audio flag is opened here.
+        if (session != null) { promote(localFlags); return; }
+        try {
+            WifiDirectLink.Snapshot link = directLink.snapshot();
+            boolean alreadyPreparing = directForeground && (link.ready || (link.busy && !link.searching));
+            directForeground = true;
+            promote(0);
+            if (alreadyPreparing) return;
+            if (link.ready || (link.busy && !link.searching))
+                throw new IllegalStateException("Espera a que termine la operación Wi-Fi Direct anterior");
+            WifiDirectLink.Peer selected = null;
+            for (WifiDirectLink.Peer peer : link.peers)
+                if (peer.address.equalsIgnoreCase(address)) { selected = peer; break; }
+            if (selected == null) throw new IllegalArgumentException("El PC seleccionado ya no está disponible; vuelve a buscarlo");
+            connectionMode = ConnectionMode.WIFI_DIRECT;
+            message = "Wi-Fi Direct · audio apagado";
+            directLink.connect(selected);
+        } catch (RuntimeException e) { finish("No se pudo preparar Wi-Fi Direct: " + e.getMessage()); }
     }
 
     /** Called on the main thread only, from an on-screen control after runtime permission. */
@@ -119,20 +173,22 @@ public final class AudioService extends Service implements Session.Events {
     }
 
     void disconnect() {
-        Session previous = session;
-        session = null;
-        if (previous != null) previous.stop();
         finish("Desconectado");
+        directLink.disconnect();
     }
 
     private void finish(String reason) {
+        boolean releaseDirect = directForeground || connectionMode == ConnectionMode.WIFI_DIRECT;
+        directForeground = false;
         Session previous = session; session = null;
         if (previous != null) previous.stop();
         connected = false; localFlags = activeFlags = 0;
         message = reason; echoInfo = "";
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         stopForeground(STOP_FOREGROUND_REMOVE);
-        stopSelf(); publish();
+        stopSelf();
+        if (releaseDirect) directLink.disconnect();
+        publish();
     }
 
     private void promote(int flags) {
@@ -150,19 +206,23 @@ public final class AudioService extends Service implements Session.Events {
         PendingIntent show = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, AudioService.class).setAction(STOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        String text = session == null ? "Conectando con tu PC" : flags == 0 ? "Conectado · audio pausado" :
+        String text = session == null ? (directForeground ? "Wi-Fi Direct · audio apagado" : "Conectando con tu PC")
+                : flags == 0 ? "Conectado · audio pausado" :
                 "Micrófono: " + ((flags & 1) != 0 ? "habilitado" : "apagado") +
                 " · Audio PC: " + ((flags & 2) != 0 ? "habilitado" : "apagado");
-        return new Notification.Builder(this, CHANNEL)
+        Notification.Builder result = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("OscumaAudio Share")
                 .setContentText(text).setContentIntent(show).setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(null, "Desconectar", stop).build()).build();
+                .addAction(new Notification.Action.Builder(null, "Desconectar", stop).build());
+        if (session == null && directForeground)
+            result.setStyle(new Notification.BigTextStyle().bigText(text + "\n" + directLink.snapshot().message));
+        return result.build();
     }
 
     private void publish() {
         if (listener != null) listener.changed(this);
-        if (session != null) getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(localFlags));
+        if (session != null || directForeground) getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(localFlags));
     }
 
     @Override public void connected(Session source) { main.post(() -> {
@@ -188,6 +248,8 @@ public final class AudioService extends Service implements Session.Events {
         listener = null;
         if (session != null) session.stop();
         session = null;
+        directForeground = false;
+        directLink.close();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
     }

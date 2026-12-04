@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using NAudio.CoreAudioApi;
 
 namespace OscumaAudioShare;
@@ -44,19 +42,22 @@ internal sealed class MainWindow : Form
     private readonly AudioLevels levels = new();
     private readonly PreferencesFile preferencesFile = new(PreferencesFile.DefaultPath);
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 400 };
+    private readonly ConnectionPanel connection;
     private AppPreferences preferences = new();
     private MicrophoneProbeResult microphone = new(false, false, "Comprobando entrada de micrófono…", null);
     private ServerSession? session;
     private AudioRoutingOptions? sessionRouting;
-    private bool updating, probing, installing, closing, stopping, preferencesDirty, initializing = true;
+    private bool updating, probing, installing, closing, stopping, starting, preferencesDirty, initializing = true;
+    private string? disconnectReason;
     private long sessionGeneration;
 
     public MainWindow()
     {
         preferences = preferencesFile.Load(out string? preferenceProblem);
         port.Value = preferences.Port;
+        connection = new ConnectionPanel(() => (int)port.Value);
         desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
-        Text = "OscumaAudio Share · v0.1.0-alpha.4";
+        Text = "OscumaAudio Share · v0.1.0-alpha.5";
         ClientSize = new Size(650, 780); MinimumSize = new Size(620, 540);
         BackColor = Color.FromArgb(25, 18, 37); ForeColor = Color.FromArgb(239, 233, 249);
         Font = new Font("Segoe UI", 10);
@@ -65,6 +66,10 @@ internal sealed class MainWindow : Form
         void Label(string text) => panel.Controls.Add(new Label
         { Text = text, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(3, 9, 3, 4) });
         Label("OSCUMA AUDIO SHARE   ·   Windows + Android");
+        Label("CONEXIÓN CON EL TELÉFONO");
+        Label("Puerto TCP"); panel.Controls.Add(port); panel.Controls.Add(connection); panel.Controls.Add(start);
+        Label("Código de emparejamiento para Android"); panel.Controls.Add(pairing); panel.Controls.Add(copy);
+        panel.Controls.Add(state);
         Label("MICRÓFONO Y AUDIO INDEPENDIENTES");
         panel.Controls.Add(send); panel.Controls.Add(mic);
         var modes = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
@@ -81,10 +86,6 @@ internal sealed class MainWindow : Form
         panel.Controls.Add(monitorLevelLabel); panel.Controls.Add(monitorLevel);
         panel.Controls.Add(resetLevels); panel.Controls.Add(route);
         Label("Un nivel de 0% silencia la señal. Para detener la captura, apaga la dirección o pulsa Pausar todo.");
-        Label("Puerto TCP"); panel.Controls.Add(port);
-        Label("IP del PC: " + LocalIps()); panel.Controls.Add(start);
-        Label("Código de emparejamiento para Android"); panel.Controls.Add(pairing); panel.Controls.Add(copy);
-        panel.Controls.Add(state);
         Label("Cuando esté instalado el controlador, selecciona OscumaAudio Microphone como entrada en Discord, juegos u otras apps. La salida de audio de Windows sigue siendo la habitual.");
         Label("Usa auriculares en el teléfono para reducir el eco acústico.");
         Controls.Add(panel);
@@ -97,7 +98,14 @@ internal sealed class MainWindow : Form
         capture.SelectedIndexChanged += (_, _) => RoutingChanged();
         monitorDevice.SelectedIndexChanged += (_, _) => RoutingChanged();
         excludeSelf.CheckedChanged += (_, _) => RoutingChanged();
-        port.ValueChanged += (_, _) => ScheduleSave();
+        port.ValueChanged += (_, _) => { ScheduleSave(); connection.PortChanged(); };
+        connection.Changed += () => { if (!closing) UpdateRouting(); };
+        connection.LinkLost += () =>
+        {
+            if (session == null) return;
+            disconnectReason = "El enlace Wi-Fi Direct se perdió. Vuelve a preparar la conexión.";
+            stopping = true; session.Stop(); UpdateRouting();
+        };
         desktopLevel.ValueChanged += (_, _) => LevelsChanged();
         monitorLevel.ValueChanged += (_, _) => LevelsChanged();
         resetLevels.Click += (_, _) => { desktopLevel.Value = monitorLevel.Value = 100; };
@@ -111,7 +119,14 @@ internal sealed class MainWindow : Form
         install.Click += async (_, _) => await InstallMicrophone();
         start.Click += async (_, _) => await ToggleSession();
         copy.Click += (_, _) => { try { if (pairing.Text.Length > 0) Clipboard.SetText(pairing.Text); } catch (Exception e) { state.Text = e.Message; } };
-        FormClosing += (_, _) => { session?.Stop(); saveTimer.Stop(); RememberOptions(); closing = true; };
+        FormClosing += async (_, e) =>
+        {
+            if (closing) return;
+            e.Cancel = true;
+            session?.Stop(); saveTimer.Stop(); RememberOptions(); closing = true; Enabled = false;
+            try { await connection.CloseAsync(); }
+            finally { Close(); }
+        };
         FormClosed += (_, _) => saveTimer.Dispose();
         Shown += async (_, _) => await ProbeMicrophone();
         LevelsChanged(); initializing = false; UpdateRouting();
@@ -196,15 +211,18 @@ internal sealed class MainWindow : Form
     private void UpdateRouting()
     {
         var routing = Routing;
-        capture.Enabled = session == null && !excludeSelf.Checked && !probing && !installing;
-        monitor.Enabled = session == null && !probing && !installing;
+        bool idle = session == null && !starting;
+        connection.SetSessionActive(!idle);
+        port.Enabled = idle && !connection.IsBusy;
+        capture.Enabled = idle && !excludeSelf.Checked && !probing && !installing;
+        monitor.Enabled = idle && !probing && !installing;
         monitorDevice.Visible = monitor.Checked;
-        monitorDevice.Enabled = session == null && monitor.Checked && !probing && !installing;
+        monitorDevice.Enabled = idle && monitor.Checked && !probing && !installing;
         monitorLevel.Visible = monitorLevelLabel.Visible = monitor.Checked;
-        excludeSelf.Enabled = session == null && ProcessLoopbackCapture.IsSupported && !probing && !installing;
-        refresh.Enabled = session == null && !probing && !installing;
-        install.Enabled = session == null && !probing && !installing && HasDriverPackage;
-        start.Enabled = !installing && !stopping && !probing;
+        excludeSelf.Enabled = idle && ProcessLoopbackCapture.IsSupported && !probing && !installing;
+        refresh.Enabled = idle && !probing && !installing;
+        install.Enabled = idle && !probing && !installing && HasDriverPackage;
+        start.Enabled = !installing && !stopping && !probing && !starting && (session != null || connection.CanStart);
         mic.Enabled = routing.HasMicrophoneDestination;
         send.Enabled = routing.CanShareDesktop;
         both.Enabled = routing.HasMicrophoneDestination && routing.CanShareDesktop && routing.SupportsDuplex;
@@ -264,18 +282,24 @@ internal sealed class MainWindow : Form
     private async Task ToggleSession()
     {
         if (session != null) { stopping = true; start.Enabled = false; session.Stop(); return; }
-        if (!TryValidate(Flags)) return;
+        if (starting || closing || !TryValidate(Flags)) return;
+        IPAddress address;
+        starting = true; UpdateRouting();
+        try { address = await connection.ReadyAddressAsync(); }
+        catch (Exception e) { if (!closing) state.Text = "No se pudo preparar la conexión: " + e.Message; return; }
+        finally { starting = false; if (!closing) UpdateRouting(); }
+        if (closing || !TryValidate(Flags)) return;
         var routing = Routing;
         ServerSession current;
         long generation = ++sessionGeneration;
-        try { current = new ServerSession((int)port.Value, new WindowsAudioBackend(routing, levels), message => Report(generation, message)); }
+        try { current = new ServerSession((int)port.Value, new WindowsAudioBackend(routing, levels), message => Report(generation, message), address); }
         catch (Exception e) { state.Text = e.Message; return; }
-        stopping = false; sessionRouting = routing; session = current; current.SetFlags(Flags);
+        stopping = false; disconnectReason = null; sessionRouting = routing; session = current; current.SetFlags(Flags);
         pairing.Text = current.PairCode; copy.Enabled = true; port.Enabled = false;
         start.Text = "Detener y desconectar"; UpdateRouting();
         string finalMessage;
-        try { await Task.Run(current.RunAsync); finalMessage = "Desconectado"; }
-        catch (Exception e) { finalMessage = stopping ? "Desconectado" : "Sesión finalizada: " + e.Message; }
+        try { await Task.Run(current.RunAsync); finalMessage = disconnectReason ?? "Desconectado"; }
+        catch (Exception e) { finalMessage = disconnectReason ?? (stopping ? "Desconectado" : "Sesión finalizada: " + e.Message); }
         session = null; sessionRouting = null; stopping = false; sessionGeneration++;
         if (closing || IsDisposed) return;
         pairing.Clear(); copy.Enabled = false;
@@ -304,16 +328,5 @@ internal sealed class MainWindow : Form
         }
         catch (Exception e) { if (!closing) state.Text = "Instalación no completada: " + e.Message; }
         finally { installing = false; if (!closing) UpdateRouting(); }
-    }
-    private static string LocalIps()
-    {
-        try
-        {
-            return string.Join(", ", NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == OperationalStatus.Up)
-                .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
-                .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a)).Distinct());
-        }
-        catch { return "(consultar ipconfig)"; }
     }
 }

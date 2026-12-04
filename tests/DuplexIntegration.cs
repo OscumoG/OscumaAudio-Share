@@ -21,12 +21,13 @@ internal static class DuplexIntegration
     private static async Task RunDuplex(string classes)
     {
         var audio = new SyntheticAudio();
-        var server = new ServerSession(0, audio, _ => { });
+        var server = new ServerSession(0, audio, _ => { }, System.Net.IPAddress.Loopback);
         var task = server.RunAsync();
         await using var peer = await JavaPeer.Start(classes);
         try
         {
             await Check.Eventually(() => server.ListeningPort > 0, "server listen");
+            Check.That(server.ListeningAddress.Equals(System.Net.IPAddress.Loopback), "USB listener escaped the loopback interface");
             await peer.Connect(server.ListeningPort, server.PairCode);
             await Check.Eventually(async () => (await peer.Stats()).Connected, "TLS authenticated");
             await Task.Delay(150);
