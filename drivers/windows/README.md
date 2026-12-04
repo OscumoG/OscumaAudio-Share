@@ -60,7 +60,7 @@ UNSIGNED-DEVELOPMENT.txt
 
 `InfVerif` comprueba el INF y `Inf2Cat` genera un catálogo **sin firma** para Windows 10 2004+ y Windows 11 x64. El INF usa `ROOT\OSCUMAAUDIO_MICROPHONE`, clase Media `{4d36e96c-e325-11ce-bfc1-08002be10318}` y servicio `OscumaAudioMicrophone`. KMDF mínimo 1.31; no se compila ARM64 en este paso.
 
-El archivo `.inx` no tiene sustituciones pendientes de arquitectura o KMDF. El script copia su contenido revisado al INF final. El `.binlog` de MSBuild queda en `artifacts/build.binlog`. El código original de procesamiento de reproducción permanece en clases compartidas de SysVAD por compatibilidad de interfaces, pero no se registra ni anuncia ninguna salida ni pin de reproducción utilizable.
+El archivo `.inx` no tiene sustituciones pendientes de arquitectura o KMDF. El script copia su contenido revisado al INF final. El proyecto selecciona explícitamente el `StampInf` x64 del paquete WDK restaurado: esa versión de NuGet no contiene una herramienta `StampInf` x86 y la selección automática falla con un host MSBuild x86. Se comprueba que la herramienta exista antes de compilar; no se omite el procesamiento de INF. El `.binlog` de MSBuild queda en `artifacts/build.binlog`. El código original de procesamiento de reproducción permanece en clases compartidas de SysVAD por compatibilidad de interfaces, pero no se registra ni anuncia ninguna salida ni pin de reproducción utilizable.
 
 ## Protocolo con la aplicación
 

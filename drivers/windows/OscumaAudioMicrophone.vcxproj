@@ -32,6 +32,11 @@
     <SysvadRoot>$(ProjectDir).build\sysvad\</SysvadRoot>
     <SignMode>Off</SignMode>
     <EnableInf2Cat>false</EnableInf2Cat>
+    <!-- The x64 WDK NuGet package has no x86 StampInf. WDK's default path
+         depends on the MSBuild host architecture and is empty in an x86 host.
+         Select the restored x64 tool explicitly for both MSBuild hosts. -->
+    <InfToolPath>$(ProjectDir)packages\Microsoft.Windows.WDK.x64.10.0.28000.3231\c\bin\$(WindowsTargetPlatformVersion)\x64\</InfToolPath>
+    <InfToolArchitecture>Native64Bit</InfToolArchitecture>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -71,5 +76,6 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="RequirePreparedSource" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(SysvadRoot)OSCUMA_PREPARED.json')" Text="Run python drivers/windows/prepare.py before MSBuild." />
+    <Error Condition="!Exists('$(InfToolPath)stampinf.exe')" Text="The pinned x64 WDK StampInf tool is missing. Run drivers/windows/build.ps1 to restore the required NuGet packages." />
   </Target>
 </Project>
