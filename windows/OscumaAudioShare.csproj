@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.1.0-alpha.9</Version>
+    <Version>0.1.0-alpha.11</Version>
     <AssemblyName>OscumaAudioShare</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
@@ -15,6 +15,7 @@
     <PackageReference Include="Concentus" Version="2.2.2" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../ui/**/*" Link="ui/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../scripts/install-microphone.ps1" Link="scripts/install-microphone.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../scripts/windows/MicrophoneDriverInstaller.cs" Link="scripts/windows/MicrophoneDriverInstaller.cs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

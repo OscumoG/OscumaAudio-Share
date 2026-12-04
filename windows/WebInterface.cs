@@ -24,6 +24,8 @@ internal sealed partial class MainWindow
     private WindowsShortcuts? shortcuts;
     private long idleSince;
     private bool webReady, wasTalkHeld, talkSuppressedUntilRelease, studioInitialized, studioDisposed;
+    private bool explicitExitRequested, trayHintShown;
+    private FormWindowState restoredWindowState = FormWindowState.Normal;
     private string? studioProblem;
 
     private void InitializeStudio(Control fallback)
@@ -57,8 +59,8 @@ internal sealed partial class MainWindow
         };
         Resize += (_, _) =>
         {
-            if (WindowState == FormWindowState.Minimized && studio.MinimizeToTray && tray != null)
-            { tray.Visible = true; Hide(); }
+            if (WindowState != FormWindowState.Minimized) restoredWindowState = WindowState;
+            else if (studio.MinimizeToTray) HideToTray();
         };
         FormClosed += (_, _) =>
         {
@@ -68,7 +70,7 @@ internal sealed partial class MainWindow
     }
 
     private IAudioBackend CreateStudioAudioBackend(AudioRoutingOptions routing) =>
-        new WindowsAudioBackend(routing, levels, processing, recording);
+        new WindowsAudioBackend(() => Volatile.Read(ref sessionRouting) ?? routing, levels, processing, recording);
 
     private void ApplyLoadedStudio()
     {
@@ -158,20 +160,51 @@ internal sealed partial class MainWindow
 
     private void SetUpTray()
     {
-        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "OscumaAudio Share", Visible = studio.MinimizeToTray };
+        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "OscumaAudio Share", Visible = studio.CloseToTray || studio.MinimizeToTray };
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir OscumaAudio Share", null, (_, _) => RestoreWindow());
         menu.Items.Add("Pausar micrófono y audio", null, (_, _) => { talkSuppressedUntilRelease = true; SetFlags(0); PublishWebState(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Interfaz nativa", null, (_, _) => { RestoreWindow(); ShowNativeInterface("Interfaz nativa seleccionada."); });
-        menu.Items.Add("Cerrar aplicación", null, (_, _) => Close());
+        menu.Items.Add("Salir y desconectar", null, (_, _) => ExitApplication());
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => RestoreWindow();
+        tray.BalloonTipClicked += (_, _) => RestoreWindow();
     }
-    private void RestoreWindow() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+    private void HideToTray(bool showHint = false)
+    {
+        if (closing || IsDisposed || tray == null) return;
+        saveTimer.Stop(); RememberOptions(); FlushRememberedSession();
+        if (WindowState != FormWindowState.Minimized) restoredWindowState = WindowState;
+        tray.Visible = true;
+        Hide();
+        if (showHint && !trayHintShown)
+        {
+            trayHintShown = true;
+            tray.ShowBalloonTip(3500, "OscumaAudio Share sigue abierto",
+                "El panel se ocultó y la sesión conserva su estado. Usa el icono para abrir el panel o elegir Salir y desconectar.", ToolTipIcon.Info);
+        }
+    }
+    private void RestoreWindow()
+    {
+        if (closing || IsDisposed) return;
+        WindowState = restoredWindowState; Show(); Activate();
+        if (tray != null) tray.Visible = studio.CloseToTray || studio.MinimizeToTray;
+    }
+    private void ExitApplication()
+    {
+        if (closing || IsDisposed) return;
+        explicitExitRequested = true;
+        Close();
+    }
 
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == WindowsSingleInstance.RestoreMessage)
+        {
+            RestoreWindow(); message.Result = 0;
+            return;
+        }
         if (message.Msg == WindowsShortcuts.Message && studioInitialized && studio.ShortcutsEnabled && session != null)
         {
             switch (message.WParam.ToInt32())
@@ -201,6 +234,7 @@ internal sealed partial class MainWindow
     private void StudioTick()
     {
         if (closing || studioDisposed) return;
+        ResumeRememberedServerIfReady();
         int effective = session?.State.Effective ?? 0;
         if (session == null || effective != 0) idleSince = 0;
         else
@@ -209,6 +243,7 @@ internal sealed partial class MainWindow
             if (studio.IdleTimeoutMinutes > 0 && Environment.TickCount64 - idleSince >= studio.IdleTimeoutMinutes * 60000L)
             {
                 disconnectReason = "Sesión cerrada por inactividad. El audio estaba pausado.";
+                StopRememberedSession();
                 stopping = true; session.Stop(); idleSince = 0;
             }
         }
@@ -240,17 +275,19 @@ internal sealed partial class MainWindow
         if (!webReady || web?.CoreWebView2 == null || closing || studioDisposed) return;
         var selected = CurrentStudio();
         var settings = JsonSerializer.SerializeToNode(selected, StudioPreferences.Json)!.AsObject();
-        settings.Remove("schemaVersion"); settings["monitorEnabled"] = monitor.Checked;
+        settings.Remove("schemaVersion"); settings.Remove("captureRouteRevision"); settings["monitorEnabled"] = monitor.Checked;
         settings["captureProcessId"] = selectedApplication?.Id ?? "";
         var payload = new
         {
             type = "state",
             state = new
             {
-                platform = "windows", version = "0.1.0-alpha.9", status = state.Text,
+                platform = "windows", version = "0.1.0-alpha.11", status = state.Text,
                 running = session != null || starting, connected = session?.IsConnected ?? false,
                 localFlags = Flags, activeFlags = session?.State.Effective ?? 0,
                 pairCode = session?.EnhancedPairCode ?? "", legacyPairCode = session?.PairCode ?? "",
+                pairing = new { remembered = rememberedStored, resumeOnOpen = rememberedSession?.ResumeOnOpen ?? false,
+                    savedFlags = rememberedSession?.SavedFlags ?? 0 },
                 settings, connection = connection.WebSnapshot,
                 devices = new { capture = EndpointList(capture), monitor = EndpointList(monitorDevice), microphone = EndpointList(existingDevice),
                     applications = applications.Select(x => new { id = x.Id, name = x.Name }).ToArray() },
@@ -263,7 +300,8 @@ internal sealed partial class MainWindow
                 {
                     desktopDsp = true, micDsp = false, deviceRouting = true,
                     canSendDesktop = send.Enabled, canReceiveMic = mic.Enabled, canDuplex = both.Enabled,
-                    canStart = start.Enabled, canChangeRoutes = session == null && !starting && !probing && !installing,
+                    canStart = start.Enabled, canChangeRoutes = CanChangeRoutes,
+                    canChangeMicRoute = CanChangeMicRoute, canChangeCaptureRoute = CanChangeCaptureRoute,
                     canInstallMicrophone = install.Enabled, excludeOwnAudio = ProcessLoopbackCapture.IsSupported,
                     systemTray = true, startup = true, globalShortcuts = true, pushToTalk = true,
                     recording = true, recordingExport = false, importExport = true, profiles = true, themes = true,
@@ -335,9 +373,11 @@ internal sealed partial class MainWindow
                     // ToggleSession owns its lifetime; awaiting it would keep this command open until disconnection.
                     _ = ToggleSession(); break;
                 case "disconnect":
+                    StopRememberedSession();
                     talkSuppressedUntilRelease = true; SetFlags(0); stopping = session != null; session?.Stop();
                     if (recording != null) await recording.StopAsync();
                     break;
+                case "forgetPairing": ForgetRememberedPairing(); break;
                 case "setFlags":
                     int flags = payload.GetProperty("flags").GetInt32();
                     if (flags is < 0 or > 3) throw new InvalidDataException("Máscara de audio inválida.");
@@ -383,7 +423,7 @@ internal sealed partial class MainWindow
                     if (!refresh.Enabled) throw new InvalidOperationException("Detén la sesión antes de actualizar los dispositivos.");
                     SetFlags(0); LoadDevices(); await ProbeMicrophone(); await RefreshApplications(); ScheduleSave(); break;
                 case "refreshApplications":
-                    if (session != null || starting) throw new InvalidOperationException("Detén la sesión antes de cambiar de aplicación.");
+                    if (!CanChangeCaptureRoute) throw new InvalidOperationException("Pausa el audio del PC antes de cambiar de aplicación.");
                     await RefreshApplications(); break;
                 case "installMicrophone":
                     if (!install.Enabled) throw new InvalidOperationException("No hay un paquete de controlador firmado disponible para instalar.");
@@ -417,7 +457,7 @@ internal sealed partial class MainWindow
             }
             SendWeb(new { type = "result", id, ok = true, data = result });
         }
-        catch (Exception e) when (e is JsonException or InvalidDataException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.Security.SecurityException or KeyNotFoundException or FormatException or OverflowException or System.Runtime.InteropServices.ExternalException)
+        catch (Exception e) when (e is JsonException or InvalidDataException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Security.Cryptography.CryptographicException or KeyNotFoundException or FormatException or OverflowException or System.Runtime.InteropServices.ExternalException)
         {
             studioProblem = e.Message;
             if (id != null) SendWeb(new { type = "result", id, ok = false, error = e.Message });
@@ -436,8 +476,8 @@ internal sealed partial class MainWindow
         bool processEdited = edited.Remove("captureProcessId", out var processValue);
         if (processEdited)
         {
-            if (session != null || starting || probing || installing)
-                throw new InvalidOperationException("Detén la sesión antes de elegir otra aplicación.");
+            if (!CanChangeCaptureRoute)
+                throw new InvalidOperationException("Pausa el audio del PC y espera antes de elegir otra aplicación.");
             string key = processValue?.GetValue<string>() ?? "";
             nextApplication = key.Length == 0 ? null : applications.FirstOrDefault(x => x.Id == key)
                 ?? throw new InvalidDataException("La aplicación ya no está disponible. Actualiza la lista.");
@@ -452,27 +492,32 @@ internal sealed partial class MainWindow
         var normalizedPatch = JsonSerializer.SerializeToElement(edited, StudioPreferences.Json);
         var next = CurrentStudio().Patch(normalizedPatch);
         if (edited.ContainsKey("desktop") || edited.ContainsKey("desktopQuality") || edited.ContainsKey("desktopPercent")) next = next with { Profile = "custom" };
-        if (monitorValue != null && !monitor.Enabled) throw new InvalidOperationException("Detén la sesión antes de cambiar el monitor.");
-        await ApplyStudio(next, persist: true);
-        if (processEdited) { selectedApplication = nextApplication; UpdateRouting(); }
-        if (monitorValue != null) { monitor.Checked = monitorValue.Value; UpdateRouting(); }
+        await ApplyStudio(next, persist: true, nextApplication, monitorValue ?? monitor.Checked);
     }
 
-    private async Task ApplyStudio(StudioPreferences next, bool persist)
+    private Task ApplyStudio(StudioPreferences next, bool persist)
+        => ApplyStudio(next, persist, selectedApplication, monitor.Checked);
+
+    private async Task ApplyStudio(StudioPreferences next, bool persist, CaptureApplication? nextApplication, bool nextMonitor)
     {
+        next = next with { ExcludeOwnAudio = next.CaptureScope != "endpoint" };
         next.Validate();
         var previous = CurrentStudio();
-        bool routingChanged = next.Port != previous.Port || next.CaptureDeviceId != previous.CaptureDeviceId ||
-            next.MonitorDeviceId != previous.MonitorDeviceId || next.MicrophoneMode != previous.MicrophoneMode ||
-            next.ExistingDeviceId != previous.ExistingDeviceId || next.ExcludeOwnAudio != previous.ExcludeOwnAudio ||
-            next.CaptureScope != previous.CaptureScope || next.ConnectionMode != previous.ConnectionMode;
-        if (routingChanged && (session != null || starting || probing || installing || connection.IsBusy))
-            throw new InvalidOperationException("Detén la sesión y espera antes de cambiar los dispositivos o la conexión.");
+        bool connectionChanged = next.Port != previous.Port || next.ConnectionMode != previous.ConnectionMode;
+        if (connectionChanged && !CanChangeRoutes)
+            throw new InvalidOperationException("Desconecta la sesión y espera antes de cambiar el puerto o el tipo de conexión.");
         if ((next.ExcludeOwnAudio || next.CaptureScope != "endpoint") && !ProcessLoopbackCapture.IsSupported)
             throw new InvalidOperationException("Esta versión de Windows no admite excluir el audio de la propia aplicación.");
         ValidateEndpointChange(capture, previous.CaptureDeviceId, next.CaptureDeviceId);
         ValidateEndpointChange(monitorDevice, previous.MonitorDeviceId, next.MonitorDeviceId);
         ValidateEndpointChange(existingDevice, previous.ExistingDeviceId, next.ExistingDeviceId);
+        var nextRouting = StudioRouting(next, nextApplication, nextMonitor);
+        var previousRouting = Routing;
+        bool routesChanged = RoutingChangePolicy.CaptureChanged(previousRouting, nextRouting) ||
+            RoutingChangePolicy.MicrophoneChanged(previousRouting, nextRouting);
+        RoutingChangePolicy.Validate(previousRouting, nextRouting, RoutingLocalFlags, RoutesBusy);
+        if (RoutingChangePolicy.CaptureChanged(previousRouting, nextRouting) && nextRouting.CaptureApplication && nextApplication != null)
+            using (ApplicationCapture.OpenVerified(nextApplication.ProcessId, nextApplication.StartTicks)) { }
         if (next.PushToTalk && !next.ShortcutsEnabled) throw new InvalidOperationException("Activa los atajos globales para usar Pulsar para hablar.");
         if (previous.ShortcutsEnabled != next.ShortcutsEnabled)
         {
@@ -492,16 +537,34 @@ internal sealed partial class MainWindow
             excludeSelf.Checked = next.CaptureScope != "endpoint";
             TrySelectEndpoint(capture, next.CaptureDeviceId); TrySelectEndpoint(monitorDevice, next.MonitorDeviceId);
             TrySelectEndpoint(existingDevice, next.ExistingDeviceId);
+            selectedApplication = nextApplication; monitor.Checked = nextMonitor;
+            if (session != null) Volatile.Write(ref sessionRouting, nextRouting);
         }
         finally { updating = wasUpdating; }
+        studioProblem = null;
+        LevelsChanged(); UpdateRouting();
+        // Changing a destination while its channel is paused revokes any
+        // saved-but-unavailable permission before a future automatic restart.
+        if (routesChanged) RememberChannelChoice();
         if (next.ConnectionMode != previous.ConnectionMode) await connection.ExecuteWebAction("connection.mode", next.ConnectionMode);
         if (next.PushToTalk != previous.PushToTalk) { wasTalkHeld = false; talkSuppressedUntilRelease = true; SetFlags(Flags & ~Protocol.MicFlag); }
-        if (tray != null) tray.Visible = next.MinimizeToTray;
-        if (!next.MinimizeToTray && !Visible) RestoreWindow();
-        LevelsChanged(); UpdateRouting(); ScheduleSave(); connection.PortChanged();
+        if (!next.CloseToTray && !next.MinimizeToTray && !Visible) RestoreWindow();
+        if (tray != null) tray.Visible = next.CloseToTray || next.MinimizeToTray || !Visible;
+        UpdateRouting(); ScheduleSave(); connection.PortChanged();
         if (persist) studioFile.Save(CurrentStudio());
-        studioProblem = null;
     }
+
+    private AudioRoutingOptions StudioRouting(StudioPreferences selected, CaptureApplication? application, bool listen)
+        => new(AvailableEndpoint(capture, selected.CaptureDeviceId), selected.CaptureScope != "endpoint",
+            microphone.Compatible ? microphone.DevicePath : null, listen,
+            AvailableEndpoint(monitorDevice, selected.MonitorDeviceId),
+            selected.MicrophoneMode == "existing" ? MicrophoneDestinationMode.ExistingDevice : MicrophoneDestinationMode.Integrated,
+            AvailableEndpoint(existingDevice, selected.ExistingDeviceId), application?.ProcessId, application?.StartTicks,
+            selected.CaptureScope == "application");
+
+    private static string? AvailableEndpoint(ComboBox selector, string? requested)
+        => string.IsNullOrEmpty(requested) ? null : selector.Items.OfType<Endpoint>()
+            .FirstOrDefault(x => string.Equals(x.Id, requested, StringComparison.OrdinalIgnoreCase))?.Id;
 
     private static void ValidateEndpointChange(ComboBox selector, string? previous, string? next)
     {
@@ -516,7 +579,8 @@ internal sealed partial class MainWindow
             var found = await Task.Run(ApplicationCapture.List);
             if (closing || studioDisposed) return;
             applications = found;
-            if (selectedApplication != null && !found.Any(x => x.Id == selectedApplication.Id)) selectedApplication = null;
+            if (CanChangeCaptureRoute && selectedApplication != null && !found.Any(x => x.Id == selectedApplication.Id))
+            { selectedApplication = null; RoutingChanged(); }
             UpdateRouting(); PublishWebState();
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -530,7 +594,9 @@ internal sealed partial class MainWindow
     private static string ReadLicenses()
     {
         string root = Path.Combine(AppContext.BaseDirectory, "docs", "licenses");
-        return string.Join("\n\n", new[] { "AudioShare-NOTICE.txt", "AudioShare-Apache-2.0.txt", "NAudio-WDL-LICENSE.txt", "WebView2-LICENSE.txt", "WebView2-NOTICE.txt", "Concentus-LICENSE.txt", "QRCode-LICENSE.txt" }
+        string ownLicense = Path.Combine(AppContext.BaseDirectory, "LICENSE");
+        return (File.Exists(ownLicense) ? "OscumaAudio Share · MIT\n\n" + File.ReadAllText(ownLicense) + "\n\n" : "") +
+            string.Join("\n\n", new[] { "AudioShare-NOTICE.txt", "AudioShare-Apache-2.0.txt", "NAudio-WDL-LICENSE.txt", "WebView2-LICENSE.txt", "WebView2-NOTICE.txt", "Concentus-LICENSE.txt", "QRCode-LICENSE.txt" }
             .Where(name => File.Exists(Path.Combine(root, name))).Select(name => name + "\n\n" + File.ReadAllText(Path.Combine(root, name))));
     }
 }

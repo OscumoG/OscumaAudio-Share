@@ -1,4 +1,4 @@
-# Ajustes e interfaz — alpha.9
+# Ajustes e interfaz — alpha.11
 
 La interfaz HTML/CSS/JavaScript se empaqueta dentro del EXE y el APK. Windows la
 muestra con WebView2 y Android con su WebView. El motor de audio sigue siendo
@@ -26,9 +26,11 @@ preferencia del sistema para reducir movimiento.
 
 ## Audio simultáneo y cambios en vivo
 
-Cada dirección necesita autorización local y del otro dispositivo. Conectar,
-escanear un QR, elegir un perfil, importar un archivo o navegar no activa la
-captura. **Pausar todo** elimina las dos autorizaciones locales. Un volumen de
+Cada dirección necesita autorización local y del otro dispositivo. Un primer
+emparejamiento comienza con los canales apagados. Una sesión recordada recupera
+los canales que dejaste activos después de autenticar al mismo dispositivo.
+Escanear un QR, elegir un perfil, importar un archivo o navegar no concede
+autorizaciones nuevas. **Pausar todo** elimina las dos autorizaciones locales. Un volumen de
 0 % solo entrega silencio: para cerrar el micrófono, apaga su interruptor.
 
 El DSP se aplica en la fuente: el teléfono procesa su micrófono y Windows
@@ -38,7 +40,9 @@ distintos en cada dispositivo. El receptor no repite los mismos efectos.
 Los niveles y el DSP cambian durante la sesión. La calidad de la fuente se
 selecciona antes de activarla y permanece fija hasta apagarla. Para cambiar
 dispositivos, fuente de micrófono o efectos del sistema, pausa la dirección
-indicada; las rutas Windows que afecten al backend completo requieren desconectar.
+indicada. En Windows puedes cambiar el destino y monitor con el micrófono
+pausado, o cambiar la captura con el audio del PC pausado; la otra dirección
+puede seguir activa. Cambiar puerto o tipo de conexión requiere detener el servidor.
 La aplicación comunica el requisito y conserva el ajuste anterior si el cambio
 no es válido.
 
@@ -86,8 +90,8 @@ los atajos globales requieren su propia activación local.
 
 ## Conexión y QR
 
-Windows muestra direcciones del enlace seleccionado, puerto y un código por
-sesión. El QR contiene esos datos mediante el esquema `oscumaaudio://pair`,
+Windows muestra direcciones del enlace seleccionado, puerto y el código de
+su identidad guardada. Restablecer el emparejamiento crea una identidad nueva. El QR contiene esos datos mediante el esquema `oscumaaudio://pair`,
 incluido el modo de conexión; se genera localmente. Android abre la cámara solo
 al elegir **Escanear QR**. Escanear rellena el formulario, sin conectar, cambiar
 permisos ni iniciar el micrófono.
@@ -104,8 +108,11 @@ En Android, la red USB compartida sigue siendo otra opción. Consulta
 
 ## Captura por aplicación y grabación
 
-Windows permite elegir todas las aplicaciones, una salida concreta o una
-aplicación compatible. La captura por proceso requiere Windows con la API de
+Windows recomienda una salida concreta mediante WASAPI. Con TruckAudioSim
+elige la misma salida física que su opción Headphones/output, para compartir
+el resultado procesado. El modo avanzado de todas las salidas puede sumar
+la fuente original que entra a TruckAudioSim y su reproducción procesada.
+También se puede elegir una aplicación compatible. La captura por proceso requiere Windows con la API de
 process loopback (build 20348 o posterior). Incluye el árbol del proceso elegido,
 identifica su PID y hora de creación y se detiene si el proceso termina. La
 selección del proceso es de sesión; no se guarda un PID para reutilizarlo después.
@@ -123,8 +130,12 @@ densidad cómoda/compacta; texto entre 85 y 125 % y reducción de animaciones.
 La desconexión por inactividad cuenta el tiempo con ambos canales apagados.
 El valor 0 la desactiva.
 
-En Windows se puede minimizar a la bandeja y abrir la aplicación al iniciar
-sesión; abrirla no inicia la transmisión. Los atajos opcionales son
+En Windows la X cierra a la bandeja por defecto; **Salir y desconectar** en
+el icono termina el proceso. Minimizar a la bandeja se configura por separado.
+Al abrir Windows puede recuperarse una sesión recordada, con sus canales
+elegidos y después de autenticar al teléfono. Android puede mantenerse en
+segundo plano sin ventana, con pausa y desconexión en la notificación. Consulta
+[emparejamiento y reanudación](remembered-sessions.md). Los atajos opcionales son
 Ctrl+Alt+M para micrófono, Ctrl+Alt+A para audio del PC y Ctrl+Alt+P para pausar.
 Mantener Ctrl+Alt+Espacio sirve para hablar si habilitas esa opción. Si un atajo
 ya está ocupado, se informa y no se presenta como registrado. La desinstalación

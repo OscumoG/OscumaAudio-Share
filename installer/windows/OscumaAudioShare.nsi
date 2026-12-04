@@ -41,7 +41,7 @@ Var HadStartMenuShortcut
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Instalar OscumaAudio Share"
-!define MUI_WELCOMEPAGE_TEXT "Este asistente instalará OscumaAudio Share ${APP_VERSION} y sus dependencias para tu usuario.$\r$\n$\r$\nCierra OscumaAudio Share antes de actualizar.$\r$\n$\r$\nLa instalación no modifica tus dispositivos de audio. Puedes seleccionar un dispositivo virtual existente desde la aplicación."
+!define MUI_WELCOMEPAGE_TEXT "Este asistente instalará OscumaAudio Share ${APP_VERSION} y sus dependencias para tu usuario.$\r$\n$\r$\nAntes de actualizar, elige 'Salir y desconectar' en el icono de OscumaAudio Share junto al reloj. La X solo oculta la ventana.$\r$\n$\r$\nLa instalación no modifica tus dispositivos de audio. Puedes seleccionar un dispositivo virtual existente desde la aplicación."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Elige una carpeta llamada OscumaAudioShare. Debe estar vacía o contener una instalación creada por este asistente."
@@ -105,7 +105,7 @@ Section "OscumaAudio Share (necesario)" ApplicationSection
   Goto InstallFilesDone
 
 InstallFilesFailed:
-  StrCpy $FailureMessage "No se pudo completar la copia de OscumaAudio Share. Cierra la aplicación y vuelve a ejecutar el instalador en esta misma carpeta. Se conserva el desinstalador para poder limpiar una instalación incompleta."
+  StrCpy $FailureMessage "No se pudo completar la copia de OscumaAudio Share. Elige 'Salir y desconectar' desde su icono junto al reloj y vuelve a ejecutar el instalador en esta misma carpeta. La X solo oculta la ventana. Se conserva el desinstalador para poder limpiar una instalación incompleta."
   Call Fail
 InstallFilesDone:
 SectionEnd
@@ -193,7 +193,7 @@ Section "Uninstall"
   SetErrorLevel 0
   Goto UninstallDone
 UninstallFilesFailed:
-  StrCpy $FailureMessage "No se pudo completar la desinstalación. Cierra OscumaAudio Share y cualquier archivo abierto de su carpeta y vuelve a intentarlo."
+  StrCpy $FailureMessage "No se pudo completar la desinstalación. Elige 'Salir y desconectar' desde el icono de OscumaAudio Share junto al reloj, cierra cualquier archivo abierto de su carpeta y vuelve a intentarlo. La X solo oculta la ventana."
   Call un.Fail
 UninstallDone:
 SectionEnd
@@ -272,7 +272,7 @@ Function ${PREFIX}CheckFile
   ; No data is written, truncated, created or removed by this preflight.
   System::Call 'kernel32::CreateFileW(w "$CheckedPath", i 0xC0010000, i 0, p 0, i 3, i 0x80, p 0) p.r0'
   ${If} $0 == -1
-    StrCpy $FailureMessage "El archivo está abierto o protegido. Cierra OscumaAudio Share y vuelve a intentarlo:$\r$\n$CheckedPath"
+    StrCpy $FailureMessage "El archivo está abierto o protegido. Elige 'Salir y desconectar' desde el icono de OscumaAudio Share junto al reloj y vuelve a intentarlo. La X solo oculta la ventana:$\r$\n$CheckedPath"
     Call ${PREFIX}Fail
   ${EndIf}
   System::Call 'kernel32::CloseHandle(p r0)'

@@ -16,7 +16,7 @@ internal sealed class ServerSession
     private readonly Func<AudioQualitySettings> quality;
     private readonly Action<string> status;
     private readonly CancellationTokenSource cancellation = new();
-    private readonly string secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    private readonly string secret;
     private readonly X509Certificate2 certificate;
     private readonly string pairCode;
     private readonly DuplexState state = new();
@@ -50,7 +50,7 @@ internal sealed class ServerSession
     internal bool DesktopWritePending => Volatile.Read(ref desktopWritePending) != 0;
 
     public ServerSession(int port, IAudioBackend audio, Action<string> status, IPAddress? listenAddress = null,
-        Func<AudioQualitySettings>? quality = null)
+        Func<AudioQualitySettings>? quality = null, ServerIdentity? identity = null)
     {
         listenAddress ??= IPAddress.Any;
         if (listenAddress.AddressFamily != AddressFamily.InterNetwork)
@@ -58,14 +58,10 @@ internal sealed class ServerSession
         this.audio = audio; this.status = status;
         this.quality = quality ?? (() => new AudioQualitySettings());
         listener = new TcpListener(listenAddress, port);
-        using RSA rsa = RSA.Create(2048);
-        var req = new CertificateRequest("CN=OscumaAudio Share", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
-        using var temp = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(7));
-        // Schannel necesita un contenedor de clave. Sin PersistKeySet, se libera al disponerlo.
-        var storage = OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet;
-        certificate = new X509Certificate2(temp.Export(X509ContentType.Pfx), (string?)null, storage);
-        pairCode = secret + ":" + certificate.GetCertHashString(HashAlgorithmName.SHA256);
+        identity ??= ServerIdentity.Create();
+        secret = identity.Secret;
+        certificate = identity.OpenCertificate();
+        pairCode = identity.PairCode;
     }
     public void SetFlags(int flags)
     {
@@ -272,9 +268,20 @@ internal sealed class ServerSession
                 {
                     generation = snapshot.DesktopGeneration;
                     long callbackGeneration = generation;
-                    capture = audio.CreateCapture(data => state.Enqueue(Protocol.DesktopFlag, callbackGeneration, data), Fail);
-                    if (state.IsCurrent(Protocol.DesktopFlag, generation)) capture.Start();
-                    else { capture.Dispose(); capture = null; }
+                    try
+                    {
+                        capture = audio.CreateCapture(data => state.Enqueue(Protocol.DesktopFlag, callbackGeneration, data),
+                            error => { if (state.IsCurrent(Protocol.DesktopFlag, callbackGeneration)) Fail(error); });
+                        if (state.IsCurrent(Protocol.DesktopFlag, generation)) capture.Start();
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested && !state.IsCurrent(Protocol.DesktopFlag, generation))
+                    {
+                        // A local pause can invalidate an in-flight device open
+                        // before the worker observes the new route. Its failure
+                        // must not interrupt the independently running direction.
+                        capture?.Dispose(); capture = null; continue;
+                    }
+                    if (!state.IsCurrent(Protocol.DesktopFlag, generation)) { capture.Dispose(); capture = null; }
                 }
                 ct.WaitHandle.WaitOne(5);
             }
@@ -298,8 +305,20 @@ internal sealed class ServerSession
                 }
                 bool active = (snapshot.Effective & Protocol.MicFlag) != 0;
                 if (output != null && (!active || generation != snapshot.MicGeneration)) { output.Dispose(); output = null; }
-                if (active && output == null) { generation = snapshot.MicGeneration; output = audio.CreatePlayback(Fail); }
-                if (output != null && state.TryDequeue(Protocol.MicFlag, out var frame) && state.IsCurrent(Protocol.MicFlag, frame.Generation))
+                if (active && output == null)
+                {
+                    generation = snapshot.MicGeneration;
+                    long callbackGeneration = generation;
+                    try
+                    {
+                        output = audio.CreatePlayback(error => { if (state.IsCurrent(Protocol.MicFlag, callbackGeneration)) Fail(error); });
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested && !state.IsCurrent(Protocol.MicFlag, generation))
+                    { continue; }
+                    if (!state.IsCurrent(Protocol.MicFlag, generation)) { output.Dispose(); output = null; }
+                }
+                if (output != null && state.TryDequeue(Protocol.MicFlag, out var frame) &&
+                    frame.Generation == generation && state.IsCurrent(Protocol.MicFlag, generation))
                     output.Write(frame.Pcm);
                 ct.WaitHandle.WaitOne(5);
             }

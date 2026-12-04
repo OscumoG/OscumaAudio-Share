@@ -138,6 +138,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           with ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
+              assert apk.read('assets/licenses/OscumaAudioShare-MIT.txt') == Path('LICENSE').read_bytes(), 'Missing project MIT license'
               for name in ('AudioShare-Apache-2.0.txt', 'AudioShare-NOTICE.txt', 'Concentus-LICENSE.txt', 'QRCode-LICENSE.txt', 'ZXing-Core-LICENSE.txt', 'ZXing-Android-Apache-2.0.txt', 'ZXing-NOTICE.txt', 'AndroidX-NOTICE.txt'):
                   expected = (Path('docs/licenses') / name).read_bytes()
                   assert apk.read('assets/licenses/' + name) == expected, f'Missing or changed license: {name}'

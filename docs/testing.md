@@ -1,4 +1,39 @@
-# Pruebas y límites: Windows alpha.9 y Android alpha.10
+# Pruebas y límites: Windows y Android alpha.11
+
+
+## Reanudación, segundo plano y rutas · alpha.11
+
+La suite de Windows verifica identidad TLS estable entre dos servidores,
+secreto incorrecto rechazado, almacenamiento cifrado, datos dañados, escritura
+atómica y rotación del emparejamiento. El protector DPAPI real se comprueba
+cuando la suite corre en Windows; en Linux se usa un protector autenticado
+inyectado. Las conexiones TLS utilizan el código de producción.
+
+Las pruebas de rutas comprueban la migración local al endpoint WASAPI, la
+preservación de preferencias y la selección avanzada posterior. Los selectores
+usan las autorizaciones locales de cada canal: cambiar el destino del micrófono
+con el audio del PC activo no activa la voz. Cada apertura conserva su ruta.
+Seis escenarios de SessionRoutingTests ejercitan el servidor TLS real con
+aperturas de captura/reproducción retenidas: fallo cancelado, éxito tardío
+liberado y fallo vigente propagado. La otra dirección sigue transportando audio.
+
+Android ejecuta doce pruebas bajo Robolectric: las cinco del escáner QR y
+siete de reanudación, autenticación, permisos, pausa, desconexión, notificación
+y permanencia en segundo plano. Una prueba JVM adicional utiliza el cifrado
+AES-GCM de producción para comprobar IV distintos, alteraciones y clave errónea.
+Estas pruebas no sustituyen Android Keystore, micrófonos o restricciones de
+batería en teléfonos físicos.
+
+El navegador ejecuta los archivos empaquetados y comprueba los selectores
+independientes por canal, cierre a bandeja, petición de segundo plano, conexión
+con código vacío para un PC recordado y confirmación al olvidar. Conserva la
+cobertura de las siete páginas a tamaños de teléfono/escritorio y texto al 125 %.
+
+La causa de la duplicación con TruckAudioSim se basa en el alcance documentado
+de process loopback y la configuración de dos endpoints del programa. El
+arreglo selecciona el endpoint WASAPI de salida. La comprobación auditiva con
+TruckAudioSim, hardware real y la configuración concreta del usuario queda
+pendiente; no se afirma haber medido ni escuchado ese equipo.
 
 ## Corrección del escáner Android alpha.10
 

@@ -3,21 +3,22 @@ using NAudio.Wave;
 
 namespace OscumaAudioShare;
 
-internal sealed class WindowsAudioBackend(AudioRoutingOptions routing, AudioLevels levels,
+internal sealed class WindowsAudioBackend(Func<AudioRoutingOptions> routing, AudioLevels levels,
     AudioProcessingOptions? processing = null, StudioRecording? recording = null) : IAudioBackend
 {
-    public bool SupportsDuplex => routing.SupportsDuplex;
+    private readonly AudioRoutingSource routes = new(routing);
+    public bool SupportsDuplex => routes.Snapshot(0).SupportsDuplex;
     public void ValidateFlags(int flags)
     {
-        routing.ValidateFlags(flags);
-        if ((flags & Protocol.DesktopFlag) == 0 || !routing.CaptureApplication) return;
-        try { using var process = ApplicationCapture.OpenVerified(routing.CaptureProcessId!.Value, routing.CaptureProcessStartTicks!.Value); }
+        var selected = routes.Snapshot(flags);
+        if ((flags & Protocol.DesktopFlag) == 0 || !selected.CaptureApplication) return;
+        try { using var process = ApplicationCapture.OpenVerified(selected.CaptureProcessId!.Value, selected.CaptureProcessStartTicks!.Value); }
         catch (System.ComponentModel.Win32Exception e)
         { throw new InvalidOperationException("No se puede acceder a la aplicación elegida. Actualiza la lista y selecciona una aplicación disponible.", e); }
     }
     public IAudioCapture CreateCapture(Action<byte[]> onData, Action<Exception> onError)
     {
-        routing.ValidateFlags(Protocol.DesktopFlag);
+        var selected = routes.Snapshot(Protocol.DesktopFlag);
         var dsp = new Pcm16Dsp(2, () => processing?.Desktop ?? new DspSettings());
         void Deliver(byte[] data)
         {
@@ -25,14 +26,15 @@ internal sealed class WindowsAudioBackend(AudioRoutingOptions routing, AudioLeve
             recording?.Write(true, output);
             onData(output);
         }
-        return routing.CaptureApplication ? new ProcessLoopbackCapture(Deliver, onError,
-                new CaptureApplication(routing.CaptureProcessId!.Value, routing.CaptureProcessStartTicks!.Value, "Aplicación seleccionada"))
-            : routing.ExcludeOwnAudio ? new ProcessLoopbackCapture(Deliver, onError)
-            : new AudioShareLoopbackCapture(routing.CaptureId!, Deliver, onError);
+        return selected.CaptureApplication ? new ProcessLoopbackCapture(Deliver, onError,
+                new CaptureApplication(selected.CaptureProcessId!.Value, selected.CaptureProcessStartTicks!.Value, "Aplicación seleccionada"))
+            : selected.ExcludeOwnAudio ? new ProcessLoopbackCapture(Deliver, onError)
+            : new AudioShareLoopbackCapture(selected.CaptureId!, Deliver, onError);
     }
     public IAudioPlayback CreatePlayback(Action<Exception> onError)
     {
-        var output = MicrophonePlayback.Open(routing, levels, IntegratedMicrophone.OpenSink,
+        var selected = routes.Snapshot(Protocol.MicFlag);
+        var output = MicrophonePlayback.Open(selected, levels, IntegratedMicrophone.OpenSink,
             id => new DevicePlayback(id, onError));
         return recording == null ? output : new RecordedPlayback(output, recording);
     }

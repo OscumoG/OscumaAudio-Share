@@ -20,6 +20,11 @@ internal static class StudioInterfaceTests
     {
         var baseline = new StudioPreferences { Port = 52345, CaptureDeviceId = "chosen-output", ExistingDeviceId = "virtual-cable",
             StartWithWindows = true, ShortcutsEnabled = true, PushToTalk = true };
+        // Existing alpha.9 files have no closeToTray key. Their old minimize
+        // preference must not turn the newly requested X-button behavior off.
+        var legacyWindow = JsonSerializer.Deserialize<StudioPreferences>("""{"schemaVersion":1,"minimizeToTray":false}""", StudioPreferences.Json)!.Validate();
+        Check.That(legacyWindow.CloseToTray && !legacyWindow.MinimizeToTray,
+            "An old minimize preference disabled the default X-to-tray behavior");
         var changed = baseline.Patch(Json("""{"theme":"light","desktop":{"enabled":true,"gainDb":-6,"eq":[0,1,2,3,4,3,2,1,0,-1]}}"""));
         Check.That(changed.Theme == "light" && changed.Desktop.GainDb == -6 && changed.Desktop.Eq[4] == 4, "Nested DSP patch was not applied");
         Check.That(changed.Port == 52345 && baseline.Desktop.GainDb == 0, "Preference patch mutated unrelated or original state");
@@ -61,6 +66,10 @@ internal static class StudioInterfaceTests
             Check.That(loaded.Port == 54321 && error != null && File.ReadAllText(path).Contains("99"), "An unsupported profile was overwritten while loading");
             file.Save(changed);
             Check.That(file.Load(new(), out error).Desktop.GainDb == -6 && error == null, "Atomic settings roundtrip failed");
+            file.Save(changed.Patch(Json("""{"closeToTray":false,"minimizeToTray":true}""")));
+            var windowPreferences = file.Load(new(), out error);
+            Check.That(!windowPreferences.CloseToTray && windowPreferences.MinimizeToTray && error == null,
+                "Close and minimize preferences did not survive saving and reopening");
             Check.That(Directory.GetFiles(directory).Length == 1, "Atomic settings save leaked temporary files");
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
@@ -86,6 +95,13 @@ internal static class StudioInterfaceTests
     }
     private static void NativeControls()
     {
+        Check.That(StudioControlPolicy.ShouldHideOnClose(true, new StudioPreferences().CloseToTray, false, true),
+            "The normal X close must preserve the current session in the tray");
+        Check.That(!StudioControlPolicy.ShouldHideOnClose(true, true, true, true),
+            "Explicit tray exit was trapped by the X-button behavior");
+        Check.That(!StudioControlPolicy.ShouldHideOnClose(false, true, false, true) &&
+            !StudioControlPolicy.ShouldHideOnClose(true, true, false, false),
+            "System shutdown or an unavailable tray left an unreachable background window");
         Check.That(StudioControlPolicy.EndpointIndex(["", "cable-a", "cable-b"], "CABLE-B") == 2,
             "The requested endpoint was not selected case-insensitively");
         Check.That(StudioControlPolicy.EndpointIndex(["", "cable-a"], "unplugged-cable") == 0 &&

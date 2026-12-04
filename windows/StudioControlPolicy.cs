@@ -4,6 +4,11 @@ namespace OscumaAudioShare;
 // depend on which interface happens to be visible.
 internal static class StudioControlPolicy
 {
+    // Closing a window can preserve the running session, but explicit exit,
+    // Windows shutdown and an unavailable tray must always remain exit paths.
+    public static bool ShouldHideOnClose(bool userClosing, bool closeToTray, bool explicitExit, bool trayAvailable)
+        => userClosing && closeToTray && !explicitExit && trayAvailable;
+
     public static void ValidateFlags(int flags, bool pushToTalk, bool talkHeld)
     {
         if (flags is < 0 or > 3) throw new ArgumentException("Máscara de audio inválida.", nameof(flags));

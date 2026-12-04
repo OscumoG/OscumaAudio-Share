@@ -8,8 +8,8 @@ android {
         applicationId 'com.oscuma.audioshare'
         minSdk 26
         targetSdk 34
-        versionCode 10
-        versionName '0.1.0-alpha.10'
+        versionCode 11
+        versionName '0.1.0-alpha.11'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -27,8 +27,10 @@ def audioShareLicenseSource = rootProject.file('../docs/licenses')
 def audioShareLicenseAssets = layout.buildDirectory.dir('generated/audioShareLicenseAssets')
 def syncAudioShareLicenses = tasks.register('syncAudioShareLicenses', Sync) {
     from(audioShareLicenseSource) { include audioShareLicenseNames }
+    from(rootProject.file('../LICENSE')) { rename { 'OscumaAudioShare-MIT.txt' } }
     into(audioShareLicenseAssets.map { it.dir('licenses') })
     doFirst {
+        if (!rootProject.file('../LICENSE').isFile()) throw new GradleException('Missing project MIT license')
         audioShareLicenseNames.each { name ->
             if (!new File(audioShareLicenseSource, name).isFile()) {
                 throw new GradleException("Missing Audio Share license: $name")

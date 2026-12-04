@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.1.0-alpha.11 · Windows y Android
+
+- Licencia MIT para el código original del proyecto, incluida en ambas aplicaciones; se conservan las licencias y atribuciones de terceros.
+
+- Emparejamiento persistente: identidad TLS/código estable en Windows protegido por DPAPI; PC autenticado y canales elegidos cifrados con Android Keystore en Android. Reabrir puede recuperar una sesión activa; pausar y desconectar explícitamente se respetan. Los perfiles exportables no contienen credenciales ni permisos de audio.
+- Windows: la X y Alt+F4 cierran a la bandeja por defecto. El menú **Salir y desconectar** realiza el cierre completo; el apagado de Windows sigue funcionando. El instalador explica cómo cerrar una app que está en la bandeja.
+- Android: **Continuar en segundo plano**, Home y quitar la tarea de recientes mantienen el servicio activo y su notificación de pausa/desconexión. No se resucita automáticamente un servicio detenido por Android.
+- Destino del micrófono editable con el micrófono pausado, aunque el audio del PC continúe. La captura también puede cambiar con su canal pausado. Backend y controles aplican la misma ruta validada; no se limita el arreglo a habilitar el selector.
+- Captura recomendada por una salida WASAPI, como Audio Share. Migración local única desde la captura global anterior, con aviso visible, para evitar agregar la fuente original y el resultado de TruckAudioSim. El modo global sigue disponible como opción avanzada.
+- Protección contra aperturas, callbacks de error y tramas de generaciones anteriores al pausar/cambiar de dispositivo; la otra dirección conserva su transporte.
+- Pruebas nuevas de almacenamiento cifrado, reanudación, permisos y segundo plano, migración de captura, selector por canal y sesiones TLS reales con cambios de ruta durante aperturas retrasadas. Se mantienen las regresiones del escáner QR de alpha.10.
+
 ## 0.1.0-alpha.10 · Android
 
 - Corrige el cierre al abrir **Escanear QR**: el APK alpha.9 omitía las clases AndroidX que JourneyApps necesita para comprobar y pedir permiso de cámara. Se declaran explícitamente las dependencias de ejecución que faltan en el POM publicado de JourneyApps 4.3.0.

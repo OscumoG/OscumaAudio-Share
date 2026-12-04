@@ -9,6 +9,8 @@ namespace OscumaAudioShare;
 internal sealed record StudioPreferences
 {
     public int SchemaVersion { get; init; } = 1;
+    // Local migration marker, excluded from portable profiles and UI patches.
+    public int CaptureRouteRevision { get; init; } = 2;
     public string Theme { get; init; } = "dark";
     public string Accent { get; init; } = "purple";
     public string Density { get; init; } = "comfortable";
@@ -19,13 +21,14 @@ internal sealed record StudioPreferences
     public int MonitorPercent { get; init; } = 100;
     public int Port { get; init; } = Protocol.DefaultPort;
     public string? CaptureDeviceId { get; init; }
-    public string CaptureScope { get; init; } = "system";
+    public string CaptureScope { get; init; } = "endpoint";
     public string? MonitorDeviceId { get; init; }
     public string MicrophoneMode { get; init; } = "integrated";
     public string? ExistingDeviceId { get; init; }
-    public bool ExcludeOwnAudio { get; init; } = true;
+    public bool ExcludeOwnAudio { get; init; }
     public string ConnectionMode { get; init; } = "lan";
     public bool MinimizeToTray { get; init; }
+    public bool CloseToTray { get; init; } = true;
     public bool StartWithWindows { get; init; }
     public bool ShortcutsEnabled { get; init; }
     public bool PushToTalk { get; init; }
@@ -44,6 +47,7 @@ internal sealed record StudioPreferences
     public StudioPreferences Validate()
     {
         if (SchemaVersion != 1) throw new InvalidDataException("Versión de ajustes desconocida.");
+        if (CaptureRouteRevision != 2) throw new InvalidDataException("Versión de captura desconocida.");
         if (Theme is not ("dark" or "light" or "system")) throw new InvalidDataException("Tema desconocido.");
         if (Accent is not ("purple" or "blue" or "teal" or "rose")) throw new InvalidDataException("Color de acento desconocido.");
         if (Density is not ("comfortable" or "compact")) throw new InvalidDataException("Densidad desconocida.");
@@ -70,8 +74,9 @@ internal sealed record StudioPreferences
         Port = legacy.Port, DesktopPercent = legacy.DesktopPercent,
         MonitorPercent = legacy.MonitorPercent, CaptureDeviceId = legacy.CaptureDeviceId,
         MonitorDeviceId = legacy.MonitorDeviceId, ExistingDeviceId = legacy.ExistingDeviceId,
-        ExcludeOwnAudio = legacy.ExcludeOwnAudio,
-        CaptureScope = legacy.ExcludeOwnAudio ? "system" : "endpoint",
+        // Earlier native versions enabled all-endpoint process capture by
+        // default. Start their web profile with the single-output route too.
+        ExcludeOwnAudio = false, CaptureScope = "endpoint",
         MicrophoneMode = legacy.MicrophoneMode == MicrophoneDestinationMode.ExistingDevice ? "existing" : "integrated"
     };
 
@@ -93,7 +98,7 @@ internal sealed record StudioPreferences
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in patch.EnumerateObject())
         {
-            if (!seen.Add(field.Name) || !target.ContainsKey(field.Name) || field.Name == "schemaVersion")
+            if (!seen.Add(field.Name) || !target.ContainsKey(field.Name) || field.Name is "schemaVersion" or "captureRouteRevision")
                 throw new InvalidDataException("Ajuste desconocido o duplicado: " + field.Name);
             if (target[field.Name] is JsonObject nested && field.Value.ValueKind == JsonValueKind.Object)
                 MergeKnown(nested, field.Value, depth + 1);
@@ -128,7 +133,7 @@ internal sealed record StudioPreferences
     public string Export()
     {
         var node = JsonSerializer.SerializeToNode(this, Json)!.AsObject();
-        node.Remove("schemaVersion");
+        node.Remove("schemaVersion"); node.Remove("captureRouteRevision");
         // Startup and global shortcuts require an explicit local opt-in.
         node.Remove("startWithWindows"); node.Remove("shortcutsEnabled"); node.Remove("pushToTalk");
         return new JsonObject { ["application"] = "OscumaAudioShare", ["schemaVersion"] = 1, ["settings"] = node }.ToJsonString(Json);
@@ -167,15 +172,33 @@ internal sealed record StudioPreferences
 
 internal sealed class StudioPreferencesFile(string path)
 {
+    private const string CaptureMigrationNotice = "Se actualizó la captura a la salida de Windows seleccionada (WASAPI, como Audio Share) para evitar mezclar rutas virtuales y físicas. Puedes volver a elegir la captura avanzada de todas las aplicaciones en Ajustes.";
     public static string DefaultPath => Path.Combine(Path.GetDirectoryName(PreferencesFile.DefaultPath)!, "studio.json");
     public StudioPreferences Load(AppPreferences legacy, out string? error)
     {
         error = null;
         try
         {
-            using var file = File.OpenRead(path);
-            if (file.Length > 65536) throw new InvalidDataException("El archivo de ajustes supera los 64 KB.");
-            return (JsonSerializer.Deserialize<StudioPreferences>(file, StudioPreferences.Json) ?? throw new InvalidDataException("Ajustes vacíos.")).Validate();
+            StudioPreferences loaded;
+            bool migrateCapture;
+            using (var file = File.OpenRead(path))
+            {
+                if (file.Length > 65536) throw new InvalidDataException("El archivo de ajustes supera los 64 KB.");
+                using var document = JsonDocument.Parse(file, new JsonDocumentOptions { MaxDepth = 12 });
+                loaded = (document.RootElement.Deserialize<StudioPreferences>(StudioPreferences.Json)
+                    ?? throw new InvalidDataException("Ajustes vacíos.")).Validate();
+                migrateCapture = !document.RootElement.TryGetProperty("captureRouteRevision", out _) && loaded.CaptureScope == "system";
+            }
+            if (!migrateCapture) return loaded;
+            // The previous all-endpoint default can mix a source's original
+            // render with a second render from an audio processor. Migrate
+            // once, visibly; a later explicit advanced choice is preserved.
+            loaded = loaded with { CaptureScope = "endpoint", ExcludeOwnAudio = false };
+            error = CaptureMigrationNotice;
+            try { Save(loaded); }
+            catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException)
+            { error += " El cambio no se pudo guardar: " + saveError.Message; }
+            return loaded;
         }
         catch (FileNotFoundException) { return StudioPreferences.FromLegacy(legacy); }
         catch (DirectoryNotFoundException) { return StudioPreferences.FromLegacy(legacy); }

@@ -1,5 +1,7 @@
 # Componentes de terceros
 
+El código original del proyecto se distribuye bajo [MIT](LICENSE). Los avisos siguientes y las licencias de los archivos adaptados prevalecen para sus respectivos componentes; añadir MIT al proyecto no cambia sus términos originales.
+
 ## Concentus: Opus administrado
 
 La alpha.9 utiliza [Concentus](https://github.com/lostromb/concentus) para codificar

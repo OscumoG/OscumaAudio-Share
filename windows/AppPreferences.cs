@@ -12,7 +12,9 @@ internal sealed record AppPreferences
     public string? MonitorDeviceId { get; init; }
     public MicrophoneDestinationMode MicrophoneMode { get; init; } = MicrophoneDestinationMode.Integrated;
     public string? ExistingDeviceId { get; init; }
-    public bool ExcludeOwnAudio { get; init; } = true;
+    // Endpoint loopback matches the selected Windows output. Process-wide
+    // capture is an explicit advanced choice because it combines endpoints.
+    public bool ExcludeOwnAudio { get; init; }
     public int DesktopPercent { get; init; } = 100;
     public int MonitorPercent { get; init; } = 100;
 

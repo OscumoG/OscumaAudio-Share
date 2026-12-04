@@ -147,7 +147,7 @@ final class AndroidPreferences {
         return false;
     }
     private static final Set<String> WINDOWS_KEYS = new HashSet<>(Arrays.asList("desktopPercent", "monitorPercent", "captureDeviceId",
-            "monitorDeviceId", "microphoneMode", "existingDeviceId", "excludeOwnAudio", "minimizeToTray", "startWithWindows", "shortcutsEnabled", "pushToTalk", "desktopQuality", "captureScope"));
+            "monitorDeviceId", "microphoneMode", "existingDeviceId", "excludeOwnAudio", "minimizeToTray", "closeToTray", "startWithWindows", "shortcutsEnabled", "pushToTalk", "desktopQuality", "captureScope"));
 
     private static JSONObject validate(JSONObject object) throws JSONException {
         for (String key : KEYS) if (!object.has(key)) throw new IllegalArgumentException("Falta el ajuste " + key);

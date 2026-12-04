@@ -10,7 +10,29 @@ internal static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainWindow());
+        WindowsSingleInstance instance;
+        try { instance = new WindowsSingleInstance(); }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException or System.Security.SecurityException or
+            System.ComponentModel.Win32Exception or InvalidOperationException or WaitHandleCannotBeOpenedException)
+        {
+            MessageBox.Show("No se pudo comprobar si OscumaAudio Share ya está abierto. " + error.Message,
+                "Abrir OscumaAudio Share", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        using (instance)
+        {
+            if (!instance.IsPrimary)
+            {
+                try { WindowsSingleInstance.RestoreExistingWindow(); }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    MessageBox.Show("OscumaAudio Share ya está abierto. Abre su icono junto al reloj para mostrar el panel.",
+                        "OscumaAudio Share", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                return;
+            }
+            Application.Run(new MainWindow());
+        }
     }
 }
 
@@ -22,7 +44,7 @@ internal sealed partial class MainWindow : Form
     private readonly ComboBox microphoneMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
     private readonly ComboBox existingDevice = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
     private readonly Label existingDeviceHint = new() { AutoSize = true, MaximumSize = new Size(590, 0), Text = "Elige el extremo de reproducción de tu cable o mezclador. En Discord o el juego usa su extremo de grabación. Ejemplo: CABLE Input aquí → CABLE Output en la otra app." };
-    private readonly CheckBox excludeSelf = new() { Text = "Todas las aplicaciones, excluyendo el audio de OscumaAudio", AutoSize = true };
+    private readonly CheckBox excludeSelf = new() { Text = "Avanzado: todas las salidas, excepto OscumaAudio (puede mezclar rutas)", AutoSize = true };
     private readonly CheckBox monitor = new() { Text = "Escucharme en el PC (opcional)", AutoSize = true };
     private readonly CheckBox mic = new() { Text = "Usar el teléfono como micrófono de Windows", AutoSize = true };
     private readonly CheckBox send = new() { Text = "Escuchar el audio del PC en el teléfono", AutoSize = true };
@@ -50,6 +72,7 @@ internal sealed partial class MainWindow : Form
     private MicrophoneProbeResult microphone = new(false, false, "Comprobando entrada de micrófono…", null);
     private ServerSession? session;
     private AudioRoutingOptions? sessionRouting;
+    private AudioRoutingOptions? lastConfiguredRouting;
     private bool updating, probing, installing, closing, shutdownComplete, stopping, starting, preferencesDirty, initializing = true;
     private string? disconnectReason;
     private string? wantedExistingDeviceId;
@@ -64,7 +87,7 @@ internal sealed partial class MainWindow : Form
         port.Value = preferences.Port;
         connection = new ConnectionPanel(() => (int)port.Value);
         desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
-        Text = "OscumaAudio Share · v0.1.0-alpha.9";
+        Text = "OscumaAudio Share · v0.1.0-alpha.11";
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(790, 720);
         MinimumSize = new Size(520, 460);
@@ -85,7 +108,7 @@ internal sealed partial class MainWindow : Form
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var brand = InterfaceStyle.Stack();
         brand.Controls.Add(InterfaceStyle.Heading("OscumaAudio Share", 17));
-        brand.Controls.Add(InterfaceStyle.Note("Windows  ·  v0.1.0-alpha.9"));
+        brand.Controls.Add(InterfaceStyle.Note("Windows  ·  v0.1.0-alpha.11"));
         header.Controls.Add(brand, 0, 0);
         start.Anchor = AnchorStyles.Right;
         header.Controls.Add(start, 1, 0);
@@ -177,7 +200,7 @@ internal sealed partial class MainWindow : Form
         LoadDevices();
         mic.CheckedChanged += (_, _) => ApplyFlags(mic);
         send.CheckedChanged += (_, _) => ApplyFlags(send);
-        monitor.CheckedChanged += (_, _) => UpdateRouting();
+        monitor.CheckedChanged += (_, _) => RoutingChanged();
         capture.SelectedIndexChanged += (_, _) => RoutingChanged();
         monitorDevice.SelectedIndexChanged += (_, _) => RoutingChanged();
         microphoneMode.SelectedIndexChanged += (_, _) => RoutingChanged();
@@ -194,7 +217,16 @@ internal sealed partial class MainWindow : Form
             RoutingChanged();
         };
         port.ValueChanged += (_, _) => { ScheduleSave(); connection.PortChanged(); };
-        connection.Changed += () => { if (!closing) UpdateRouting(); };
+        connection.Changed += () =>
+        {
+            if (closing) return;
+            if (studioInitialized && !initializing && !updating && studio.ConnectionMode != connection.ModeId)
+            {
+                studio = studio with { ConnectionMode = connection.ModeId };
+                ScheduleSave();
+            }
+            UpdateRouting();
+        };
         connection.LinkLost += () =>
         {
             if (session == null) return;
@@ -216,9 +248,26 @@ internal sealed partial class MainWindow : Form
         copy.Click += (_, _) => { try { if (pairing.Text.Length > 0) Clipboard.SetText(pairing.Text); } catch (Exception e) { state.Text = e.Message; } };
         FormClosing += async (_, e) =>
         {
-            if (closing) { e.Cancel = !shutdownComplete; return; }
+            if (closing) { e.Cancel = e.CloseReason != CloseReason.WindowsShutDown && !shutdownComplete; return; }
+            if (StudioControlPolicy.ShouldHideOnClose(e.CloseReason == CloseReason.UserClosing,
+                studio.CloseToTray, explicitExitRequested, tray != null))
+            {
+                e.Cancel = true;
+                HideToTray(showHint: true);
+                return;
+            }
+            // Flush the user's preferences before stopping resets session state.
+            saveTimer.Stop(); RememberOptions(); FlushRememberedSession(); session?.Stop(); closing = true; Enabled = false;
+            if (e.CloseReason == CloseReason.WindowsShutDown)
+            {
+                // Windows must be allowed to finish logging out/shutting down.
+                // FormClosed finalizes any pending WAV writer synchronously.
+                shutdownComplete = true;
+                if (recording != null) _ = recording.StopAsync();
+                _ = connection.CloseAsync();
+                return;
+            }
             e.Cancel = true;
-            session?.Stop(); saveTimer.Stop(); RememberOptions(); closing = true; Enabled = false;
             try
             {
                 if (recording != null) await recording.StopAsync();
@@ -231,6 +280,7 @@ internal sealed partial class MainWindow : Form
         LevelsChanged(); initializing = false; UpdateRouting();
         if (preferenceProblem != null) state.Text = preferenceProblem;
         InitializeStudio(layout);
+        LoadRememberedSession();
     }
     private void LoadDevices()
     {
@@ -265,6 +315,13 @@ internal sealed partial class MainWindow : Form
     }
     private static void SelectEndpoint(ComboBox selector, string? preferredId, string? defaultId)
     {
+        if (!string.IsNullOrEmpty(preferredId))
+        {
+            // A saved explicit output may be unavailable; do not silently
+            // substitute the default output or capture a different route.
+            TrySelectEndpoint(selector, preferredId);
+            return;
+        }
         int index = 0;
         for (int i = 0; i < selector.Items.Count; i++)
             if (selector.Items[i] is Endpoint device && device.Id == defaultId) index = i;
@@ -275,7 +332,33 @@ internal sealed partial class MainWindow : Form
     private void RoutingChanged()
     {
         if (updating) return;
-        UpdateRouting(); ScheduleSave();
+        var previous = Volatile.Read(ref sessionRouting) ?? lastConfiguredRouting ?? ConfiguredRouting;
+        try
+        {
+            var next = ConfiguredRouting;
+            RoutingChangePolicy.Validate(previous, next, RoutingLocalFlags, RoutesBusy);
+            if (session != null) Volatile.Write(ref sessionRouting, next);
+            UpdateRouting();
+            if (RoutingChangePolicy.CaptureChanged(previous, next) || RoutingChangePolicy.MicrophoneChanged(previous, next))
+                RememberChannelChoice();
+            ScheduleSave();
+        }
+        catch (InvalidOperationException error)
+        {
+            bool wasUpdating = updating; updating = true;
+            try
+            {
+                microphoneMode.SelectedIndex = previous.MicrophoneMode == MicrophoneDestinationMode.ExistingDevice ? 1 : 0;
+                wantedExistingDeviceId = previous.ExistingDeviceId;
+                TrySelectEndpoint(capture, previous.CaptureId); TrySelectEndpoint(monitorDevice, previous.MonitorDeviceId);
+                TrySelectEndpoint(existingDevice, previous.ExistingDeviceId);
+                monitor.Checked = previous.MonitorEnabled; excludeSelf.Checked = previous.ExcludeOwnAudio;
+                if (studioInitialized) studio = studio with
+                { CaptureScope = previous.CaptureApplication ? "application" : previous.ExcludeOwnAudio ? "system" : "endpoint" };
+            }
+            finally { updating = wasUpdating; }
+            UpdateRouting(); state.Text = studioProblem = error.Message;
+        }
     }
     private void LevelsChanged()
     {
@@ -317,7 +400,8 @@ internal sealed partial class MainWindow : Form
     private MicrophoneDestinationMode SelectedMicrophoneMode => microphoneMode.SelectedIndex == 1
         ? MicrophoneDestinationMode.ExistingDevice : MicrophoneDestinationMode.Integrated;
     private string? SelectedExistingDeviceId => existingDevice.SelectedItem is Endpoint { Id.Length: > 0 } endpoint ? endpoint.Id : null;
-    private AudioRoutingOptions Routing => sessionRouting ?? new AudioRoutingOptions(
+    private AudioRoutingOptions Routing => Volatile.Read(ref sessionRouting) ?? ConfiguredRouting;
+    private AudioRoutingOptions ConfiguredRouting => new(
         (capture.SelectedItem as Endpoint)?.Id, excludeSelf.Checked,
         microphone.Compatible ? microphone.DevicePath : null,
         monitor.Checked, (monitorDevice.SelectedItem as Endpoint)?.Id,
@@ -325,23 +409,28 @@ internal sealed partial class MainWindow : Form
         selectedApplication?.ProcessId, selectedApplication?.StartTicks,
         studioInitialized && studio.CaptureScope == "application");
     private int Flags => (mic.Checked ? 1 : 0) | (send.Checked ? 2 : 0);
+    private int RoutingLocalFlags => session?.State.Local ?? 0;
+    private bool RoutesBusy => starting || stopping || probing || installing || connection.IsBusy || closing;
+    private bool CanChangeMicRoute => RoutingChangePolicy.CanChange(RoutingLocalFlags, Protocol.MicFlag, RoutesBusy);
+    private bool CanChangeCaptureRoute => RoutingChangePolicy.CanChange(RoutingLocalFlags, Protocol.DesktopFlag, RoutesBusy);
+    private bool CanChangeRoutes => session == null && !RoutesBusy;
     private void UpdateRouting()
     {
         var routing = Routing;
         bool idle = session == null && !starting;
         bool existing = routing.MicrophoneMode == MicrophoneDestinationMode.ExistingDevice;
         connection.SetSessionActive(!idle);
-        port.Enabled = idle && !connection.IsBusy;
-        capture.Enabled = idle && !excludeSelf.Checked && !probing && !installing;
-        monitor.Enabled = idle && !probing && !installing;
+        port.Enabled = CanChangeRoutes;
+        capture.Enabled = CanChangeCaptureRoute && !excludeSelf.Checked;
+        monitor.Enabled = CanChangeMicRoute;
         monitorDevice.Visible = monitor.Checked;
-        monitorDevice.Enabled = idle && monitor.Checked && !probing && !installing;
+        monitorDevice.Enabled = CanChangeMicRoute && monitor.Checked;
         monitorLevel.Visible = monitorLevelLabel.Visible = monitor.Checked;
-        microphoneMode.Enabled = idle && !probing && !installing;
+        microphoneMode.Enabled = CanChangeMicRoute;
         existingDevice.Visible = existingDeviceHint.Visible = existing;
-        existingDevice.Enabled = idle && existing && !probing && !installing;
-        excludeSelf.Enabled = idle && ProcessLoopbackCapture.IsSupported && !probing && !installing;
-        refresh.Enabled = idle && !probing && !installing;
+        existingDevice.Enabled = CanChangeMicRoute && existing;
+        excludeSelf.Enabled = CanChangeCaptureRoute && ProcessLoopbackCapture.IsSupported;
+        refresh.Enabled = CanChangeRoutes;
         install.Visible = !existing;
         install.Enabled = idle && !existing && !probing && !installing && HasDriverPackage;
         start.Enabled = !installing && !stopping && !probing && !starting && (session != null || connection.CanStart);
@@ -386,6 +475,7 @@ internal sealed partial class MainWindow : Form
             catch { mic.Checked = send.Checked = false; }
             finally { updating = false; }
         }
+        if (!updating) lastConfiguredRouting = ConfiguredRouting;
     }
     private async Task ProbeMicrophone()
     {
@@ -418,14 +508,17 @@ internal sealed partial class MainWindow : Form
             updating = true; mic.Checked = (retained & 1) != 0; send.Checked = (retained & 2) != 0; updating = false;
             state.Text = e.Message; studioProblem = e.Message;
         }
+        RememberChannelChoice(); UpdateRouting();
     }
-    private bool SetFlags(int flags)
+    private bool SetFlags(int flags, bool remember = true)
     {
         if (!TryValidate(flags)) return false;
         try { session?.SetFlags(flags); }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException)
         { state.Text = e.Message; studioProblem = e.Message; return false; }
         updating = true; mic.Checked = (flags & 1) != 0; send.Checked = (flags & 2) != 0; updating = false;
+        if (remember) RememberChannelChoice();
+        UpdateRouting();
         return true;
     }
     private void Report(long generation, string message)
@@ -436,31 +529,50 @@ internal sealed partial class MainWindow : Form
     }
     private async Task ToggleSession()
     {
-        if (session != null) { stopping = true; start.Enabled = false; session.Stop(); return; }
-        if (starting || closing || !TryValidate(Flags)) return;
+        if (session != null) { StopRememberedSession(); SetFlags(0, remember: false); stopping = true; start.Enabled = false; session.Stop(); return; }
+        if (starting || closing) return;
+        // A manual attempt consumes a pending restoration too. If preparation
+        // or binding fails, a timer must not immediately retry the same port.
+        resumeServerPending = false;
+        long preparation = ++connectionPreparationGeneration;
+        PrepareRememberedChannels();
+        if (!TryValidate(Flags)) return;
         IPAddress address;
         starting = true; UpdateRouting();
         try { address = await connection.ReadyAddressAsync(); }
-        catch (Exception e) { if (!closing) state.Text = "No se pudo preparar la conexión: " + e.Message; return; }
+        catch (Exception e)
+        {
+            if (!closing && preparation == connectionPreparationGeneration)
+                state.Text = "No se pudo preparar la conexión: " + e.Message;
+            return;
+        }
         finally { starting = false; if (!closing) UpdateRouting(); }
-        if (closing || !TryValidate(Flags)) return;
+        if (closing || preparation != connectionPreparationGeneration || !TryValidate(Flags)) return;
         var routing = Routing;
         ServerSession current;
         long generation = ++sessionGeneration;
         try { current = new ServerSession((int)port.Value, CreateStudioAudioBackend(routing), message => Report(generation, message), address,
-            () => Volatile.Read(ref desktopQuality)); }
+            () => Volatile.Read(ref desktopQuality), rememberedSession?.Identity); }
         catch (Exception e) { state.Text = e.Message; return; }
         stopping = false; disconnectReason = null; sessionRouting = routing; session = current; current.SetFlags(Flags);
+        // ServerSession opens workers only after TLS and the remembered secret
+        // authenticate, and each stream also requires the phone's channel flag.
+        // An unavailable saved route can temporarily reduce Flags. Keep the
+        // user's original choices for another launch; only an explicit channel
+        // or route edit replaces them through RememberChannelChoice.
+        SaveRememberedSession(resume: true);
         pairing.Text = current.EnhancedPairCode; copy.Enabled = true; port.Enabled = false;
         start.Text = "Detener y desconectar"; UpdateRouting();
         string finalMessage;
         try { await Task.Run(current.RunAsync); finalMessage = disconnectReason ?? "Desconectado"; }
         catch (Exception e) { finalMessage = disconnectReason ?? (stopping ? "Desconectado" : "Sesión finalizada: " + e.Message); }
+        if (current.ListeningPort == 0) SaveRememberedSession(resume: false);
         session = null; sessionRouting = null; stopping = false; sessionGeneration++;
         if (closing || IsDisposed) return;
         pairing.Clear(); copy.Enabled = false;
-        SetFlags(0); port.Enabled = start.Enabled = true;
+        SetFlags(0, remember: false); port.Enabled = start.Enabled = true;
         start.Text = "Iniciar servidor"; state.Text = finalMessage; UpdateRouting();
+        ListenAgainIfRemembered(current);
     }
     private static string DriverPackage => Path.Combine(AppContext.BaseDirectory, "microphone-driver");
     private static string InstallerScript => Path.Combine(AppContext.BaseDirectory, "scripts", "install-microphone.ps1");

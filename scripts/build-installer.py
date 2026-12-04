@@ -23,7 +23,7 @@ REQUIRED_FILES = {
     "OscumaAudioShare.exe", "OscumaAudioShare.dll",
     "OscumaAudioShare.deps.json", "OscumaAudioShare.runtimeconfig.json",
     "coreclr.dll", "hostfxr.dll", "hostpolicy.dll",
-    "README.md", "THIRD_PARTY_NOTICES.md", "VERSION.txt",
+    "README.md", "THIRD_PARTY_NOTICES.md", "VERSION.txt", "LICENSE",
     "DOTNET-LICENSE.txt", "DOTNET-ThirdPartyNotices.txt",
     "docs/licenses/NSIS-LICENSE.txt",
     "docs/licenses/AudioShare-Apache-2.0.txt", "docs/licenses/AudioShare-NOTICE.txt",

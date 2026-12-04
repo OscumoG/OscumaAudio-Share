@@ -13,6 +13,7 @@
   <ItemGroup>
     <Compile Include="../windows/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../windows/AudioRoutingOptions.cs" Link="AudioRoutingOptions.cs" />
+    <Compile Include="../windows/RoutingChangePolicy.cs" Link="RoutingChangePolicy.cs" />
     <Compile Include="../windows/MicrophonePlayback.cs" Link="MicrophonePlayback.cs" />
     <Compile Include="../windows/AudioLevels.cs" Link="AudioLevels.cs" />
     <Compile Include="../windows/DspSettings.cs" Link="DspSettings.cs" />
@@ -36,5 +37,9 @@
     <Compile Include="../windows/DuplexState.cs" Link="DuplexState.cs" />
     <Compile Include="../windows/IAudioBackend.cs" Link="IAudioBackend.cs" />
     <Compile Include="../windows/Session.cs" Link="Session.cs" />
+    <Compile Include="../windows/ServerIdentity.cs" Link="ServerIdentity.cs" />
+    <Compile Include="../windows/SessionResumePolicy.cs" Link="SessionResumePolicy.cs" />
+    <Compile Include="../windows/WindowsSessionStore.cs" Link="WindowsSessionStore.cs" />
+    <Compile Include="../windows/WindowsSingleInstance.cs" Link="WindowsSingleInstance.cs" />
   </ItemGroup>
 </Project>

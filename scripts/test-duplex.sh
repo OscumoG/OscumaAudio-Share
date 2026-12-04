@@ -15,6 +15,7 @@ javac -encoding UTF-8 --release 17 -d "$test_classes" \
   "$repo_root"/third_party/concentus/java/org/concentus/*.java \
   "$java_source/WebUiPolicy.java" "$java_source/DeviceAudioOptions.java" "$java_source/WavRecording.java" \
   "$java_source/PairingRequest.java" "$java_source/PendingAudioPermission.java" \
+  "$java_source/RememberedPeer.java" "$java_source/PeerEncryption.java" \
   "$java_source/AudioSharePlaybackOptions.java" "$java_source/AudioShareLoudness.java" \
   "$java_source/ConnectionMode.java" "$java_source/DirectLinkRequest.java" \
   "$java_source/Session.java" "$repo_root/tests/ProtocolSmoke.java" \
@@ -22,12 +23,14 @@ javac -encoding UTF-8 --release 17 -d "$test_classes" \
   "$repo_root/tests/JavaDspTest.java" \
   "$repo_root/tests/JavaOpusCodecTest.java" \
   "$repo_root/tests/JavaWebUiPolicyTest.java" \
+  "$repo_root/tests/JavaRememberedPeerTest.java" \
   "$repo_root/tests/JavaDirectLinkTest.java" "$repo_root/tests/JavaAudioSharePlaybackTest.java"
 java -cp "$test_classes" com.oscuma.audioshare.ProtocolSmoke
 java -cp "$test_classes" com.oscuma.audioshare.JavaAudioLevelsTest
 java -cp "$test_classes" com.oscuma.audioshare.JavaDspTest
 java -cp "$test_classes" com.oscuma.audioshare.JavaOpusCodecTest
 java -cp "$test_classes" com.oscuma.audioshare.JavaWebUiPolicyTest
+java -cp "$test_classes" com.oscuma.audioshare.JavaRememberedPeerTest
 java -cp "$test_classes" com.oscuma.audioshare.JavaAudioSharePlaybackTest
 java -cp "$test_classes" com.oscuma.audioshare.JavaDirectLinkTest
 dotnet run --project "$repo_root/tests/ProtocolSmoke.csproj" -- --java-classes "$test_classes"

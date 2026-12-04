@@ -15,7 +15,7 @@ const dsp = { enabled:false, gainDb:0, eq:Array(10).fill(0), highPassHz:0, gateE
   agcEnabled:false, agcTargetDb:-18, balance:0, width:100 };
 const quality = { codec:'pcm', bitrateKbps:128, complexity:5, bandwidthHz:20000, frameMs:20 };
 function fixture(platform) {
-  return { platform, version:'0.1.0-alpha.9', status:'Conectado para la prueba de interfaz',
+  return { platform, version:'0.1.0-alpha.11', status:'Conectado para la prueba de interfaz',
     running:true,connected:true,localFlags:0,activeFlags:0,
     pairCode:'A'.repeat(32)+':'+ 'B'.repeat(64)+':T2',legacyPairCode:'A'.repeat(32)+':'+ 'B'.repeat(64),
     settings:{theme:'dark',accent:'purple',density:'comfortable',fontScale:100,reduceMotion:true,profile:'balanced',port:49821,
@@ -23,7 +23,7 @@ function fixture(platform) {
       bufferScale:2,loudnessGainMb:0,adaptiveBuffer:false,inputDeviceId:'',outputDeviceId:'',microphoneSource:'mic',
       echoCancellation:false,noiseSuppression:false,hardwareAgc:false,microphoneMode:'existing',existingDeviceId:'cable',
       captureDeviceId:'speakers',monitorDeviceId:'speakers',excludeOwnAudio:true,monitorEnabled:false,captureScope:'system',captureProcessId:'',
-      minimizeToTray:false,startWithWindows:false,shortcutsEnabled:false,pushToTalk:false,idleTimeoutMinutes:0,
+      closeToTray:true,minimizeToTray:false,startWithWindows:false,shortcutsEnabled:false,pushToTalk:false,idleTimeoutMinutes:0,
       mic:dsp,desktop:dsp,micQuality:quality,desktopQuality:quality},
     devices:{capture:[{id:'speakers',name:'Altavoces (prueba)'}],monitor:[{id:'speakers',name:'Altavoces (prueba)'}],
       microphone:[{id:'cable',name:'Cable virtual (prueba)'}],input:[{id:'1',name:'Micrófono (prueba)'}],output:[{id:'2',name:'Auriculares (prueba)'}],
@@ -121,6 +121,23 @@ async function bridge(page, initial, platform) {
       await page.locator(`[data-setting="${qualityKey}.frameMs"]`).selectOption('10');
       await page.waitForFunction(k=>window.__state.settings[k].frameMs===10,qualityKey);
       if(platform==='windows'){
+        await page.evaluate(()=>{
+          window.__state.localFlags=2;window.__state.activeFlags=2;
+          Object.assign(window.__state.capabilities,{canChangeRoutes:false,canChangeMicRoute:true,canChangeCaptureRoute:false});
+          window.__state.devices.microphone.push({id:'other-cable',name:'Otro cable virtual (prueba)'});window.__publish();
+        });
+        assert.equal(await page.locator('[data-setting="microphoneMode"]').isEnabled(),true,'Listening to the PC must not lock the paused microphone destination');
+        assert.equal(await page.locator('[data-setting="captureScope"]').isDisabled(),true,'An active capture route stays locked until paused');
+        assert.equal(await page.locator('[data-setting="port"]').isDisabled(),true,'Changing the listening port still needs a stopped server');
+        await page.locator('[data-setting="existingDeviceId"]').selectOption('other-cable');
+        await page.waitForFunction(()=>window.__state.settings.existingDeviceId==='other-cable');
+        assert.equal(await page.evaluate(()=>window.__state.localFlags),2,'Choosing a mic destination must preserve desktop audio without enabling the mic');
+        await page.evaluate(()=>{
+          window.__state.localFlags=1;window.__state.activeFlags=1;
+          Object.assign(window.__state.capabilities,{canChangeMicRoute:false,canChangeCaptureRoute:true});window.__publish();
+        });
+        assert.equal(await page.locator('[data-setting="microphoneMode"]').isDisabled(),true);
+        assert.equal(await page.locator('[data-setting="captureScope"]').isEnabled(),true,'A paused capture can be changed while the microphone stays active');
         await page.locator('[data-setting="captureScope"]').selectOption('application');
         await page.locator('#capture-process-field').waitFor({state:'visible'});
         await page.locator('[data-setting="captureProcessId"]').selectOption('123:456');
@@ -130,6 +147,12 @@ async function bridge(page, initial, platform) {
         assert.equal(await page.locator('[data-setting="noiseSuppression"]').isEnabled(),true,'An unavailable imported effect can always be turned off');
       }
       await page.locator('[data-page="preferences"]').click();
+      if(platform==='windows'){
+        assert.equal(await page.locator('[data-setting="closeToTray"]').isChecked(),true);
+      } else {
+        await page.locator('#page-preferences [data-command="minimizeToBackground"]').click();
+        assert.equal(await page.evaluate(()=>window.__requests.findLast(r=>r.action==='minimizeToBackground')?.action),'minimizeToBackground');
+      }
       await page.locator('[data-theme-choice="light"]').click();
       await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
       const originalFont=await page.locator('.setting-text>span').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
@@ -187,6 +210,22 @@ async function bridge(page, initial, platform) {
         await page.locator('[data-command="connectForm"]').click();
         const request=await page.evaluate(()=>window.__requests.findLast(r=>r.action==='connect'));
         assert.equal(request.payload.host,'192.168.1.31');assert.equal(request.payload.port,49900);
+        await page.evaluate(()=>{window.__state.pairing={remembered:true,host:'192.168.1.31',port:49900,mode:'lan',resumeOnOpen:true,savedFlags:3};window.__publish();});
+        await page.locator('#connect-code').fill('');
+        assert.match(await page.locator('#connect-code').getAttribute('placeholder'),/Deja el código vacío/);
+        await page.locator('#connect-host').fill('192.168.1.99');await page.evaluate(()=>window.__publish());
+        assert.match(await page.locator('#connect-code').getAttribute('placeholder'),/otro destino/);
+        await page.locator('#connect-host').fill('192.168.1.31');
+        await page.evaluate(()=>{window.__state.pairing.error='No se pudo guardar el emparejamiento';window.__publish();});
+        assert.match(await page.locator('#remembered-peer-status').textContent(),/No se pudo guardar el emparejamiento/);
+        assert.match(await page.locator('#remembered-peer-status').textContent(),/192\.168\.1\.31:49900/);
+        await page.locator('[data-command="connectForm"]').click();
+        assert.equal(await page.evaluate(()=>window.__requests.findLast(r=>r.action==='connect').payload.code),'','A remembered peer connects without revealing or duplicating its secret in the web UI');
+        const beforeForget=await page.evaluate(()=>window.__requests.filter(r=>r.action==='forgetPairing').length);
+        await page.locator('[data-command="forgetPairing"]').click();
+        assert.equal(await page.evaluate(()=>window.__requests.filter(r=>r.action==='forgetPairing').length),beforeForget,'Forgetting must wait for the explicit confirmation button');
+        await page.locator('#settings-dialog button').getByText('Olvidar PC',{exact:true}).click();
+        await page.waitForFunction(n=>window.__requests.filter(r=>r.action==='forgetPairing').length===n+1,beforeForget);
       }
       await page.locator('[data-page="overview"]').click();await page.locator('[data-command="pause"]').click();
       await page.waitForFunction(()=>window.__state.localFlags===0);

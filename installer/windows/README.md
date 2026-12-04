@@ -4,7 +4,7 @@ El instalador `OscumaAudioShare-Setup-x64-v0.1.0-alpha.7.exe` empaqueta la publi
 
 ## Uso
 
-1. Cierra OscumaAudio Share si está abierta y ejecuta el instalador.
+1. Si OscumaAudio Share está abierta, elige **Salir y desconectar** en su icono junto al reloj y ejecuta el instalador. La **X** oculta el panel en la bandeja de forma predeterminada; no termina la aplicación.
 2. Conserva la ubicación propuesta o elige una carpeta dedicada cuyo nombre final sea `OscumaAudioShare`.
 3. El acceso de Inicio se crea siempre; puedes desmarcar el componente del escritorio.
 4. Abre la aplicación desde su acceso directo. Conecta el teléfono y habilita cada dirección de audio cuando quieras utilizarla.

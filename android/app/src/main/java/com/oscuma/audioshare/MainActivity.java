@@ -56,13 +56,15 @@ public final class MainActivity extends Activity implements AudioService.Listene
     private String pendingSettingsExport, pendingSettingsImport;
     private JSONObject pairingDraft;
     private String scanMode = "lan";
+    private boolean resumeAttempted, suppressResumeOnNextStart;
     private final Runnable poll = new Runnable() {
         @Override public void run() { if (!visible || destroyed) return; publishState(); main.postDelayed(this, 500); }
     };
     private final ServiceConnection binding = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (!visible) return;
-            service = ((AudioService.LocalBinder) binder).service(); service.observe(MainActivity.this); applyPendingImport(); publishState();
+            service = ((AudioService.LocalBinder) binder).service(); applyPendingImport();
+            service.observe(MainActivity.this); resumeRememberedIfEligible(); publishState();
         }
         @Override public void onServiceDisconnected(ComponentName name) { pendingPermission.clear(); service = null; publishState(); }
     };
@@ -72,6 +74,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         super.onCreate(saved);
         if (saved != null) {
             scanMode = saved.getString("scanMode", "lan");
+            suppressResumeOnNextStart = saved.getBoolean("suppressResumeOnNextStart", false);
             pendingExport = WavRecording.restoreExport(new File(getFilesDir(), "recordings"),
                     saved.getString("recordingExport"));
             String settingsExport = saved.getString("settingsExport");
@@ -188,6 +191,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
             switch (action) {
                 case "scanPairing":
                     if (service.isRunning()) throw new IllegalStateException("Desconecta la sesión antes de escanear otro PC");
+                    suppressResumeOnNextStart = true;
                     scanMode = service.preferences().text("connectionMode");
                     new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
                             .setPrompt("Escanea el QR de OscumaAudio Share en tu PC")
@@ -195,6 +199,8 @@ public final class MainActivity extends Activity implements AudioService.Listene
                     break;
                 case "connect": begin(payload); break;
                 case "disconnect": pendingPermission.clear(); service.disconnect(); notice = ""; break;
+                case "forgetPairing": pendingPermission.clear(); pairingDraft = null; service.forgetPairing(); notice = "PC olvidado"; break;
+                case "minimizeToBackground": moveTaskToBack(true); break;
                 case "setFlags": requestFlags(exactInt(payload, "flags", 0, 3)); break;
                 case "updateSettings": {
                     JSONObject patch = payload.getJSONObject("patch");
@@ -206,7 +212,9 @@ public final class MainActivity extends Activity implements AudioService.Listene
                 case "applyProfile": service.applySettings(service.preferences().profile(payload.getString("name"))); notice = "Perfil aplicado; el audio conserva sus interruptores"; break;
                 case "exportSettings": data = new JSONObject().put("json", service.preferences().exportJson()); break;
                 case "saveSettingsFile": saveSettingsFile(); break;
-                case "chooseSettingsFile": startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json")
+                case "chooseSettingsFile":
+                    suppressResumeOnNextStart = true;
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json")
                         .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain"}), IMPORT_SETTINGS); break;
                 case "importSettings": service.applySettings(service.preferences().importCandidate(payload.getString("json"))); notice = "Configuración importada; los permisos de audio no cambian"; break;
                 case "refreshDevices": notice = "Dispositivos actualizados"; break;
@@ -249,13 +257,15 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
     private void begin(JSONObject payload) throws Exception {
         if (!visible || service == null || service.isRunning()) throw new IllegalStateException("La sesión ya está iniciada");
+        resumeAttempted = true;
         pendingPermission.clear();
         String requestedMode = payload.optString("mode", service.preferences().text("connectionMode"));
         ConnectionMode selected = mode(requestedMode);
         String manual = payload.optString("host", service.preferences().text("host"));
         String address = selected.serverAddress(manual, service.directLink().serverAddress);
         int port = payload.has("port") ? exactInt(payload, "port", 1024, 65535) : service.preferences().number("port");
-        String pair = payload.getString("code").trim();
+        String pair = payload.optString("code", "").trim();
+        if (pair.isEmpty()) pair = service.rememberedCode(address, port, selected);
         if (!pair.matches("[0-9a-fA-F]{32}:[0-9a-fA-F]{64}(?::T[12])?")) throw new IllegalArgumentException("Código de emparejamiento inválido");
         if (address.isEmpty() || address.length() > 253) throw new IllegalArgumentException("Dirección inválida");
         JSONObject patch = new JSONObject().put("port", port).put("connectionMode", requestedMode);
@@ -265,6 +275,19 @@ public final class MainActivity extends Activity implements AudioService.Listene
                 .putExtra("host", address).putExtra("port", port).putExtra("code", pair).putExtra("mode", selected.ordinal());
         startForegroundService(intent); pairingDraft = null; notice = "Conectando y verificando identidad…";
         requestNotificationPermission();
+    }
+    private void resumeRememberedIfEligible() {
+        if (!visible || destroyed || service == null || resumeAttempted || pairingDraft != null || pendingSettingsImport != null) return;
+        Intent remembered = service.rememberedConnectIntent();
+        if (remembered == null) return;
+        resumeAttempted = true;
+        try {
+            startForegroundService(remembered);
+            notice = "Volviendo a conectar con el PC recordado…";
+            requestNotificationPermission();
+        } catch (RuntimeException error) {
+            notice = "No se pudo reconectar automáticamente: " + error.getMessage();
+        }
     }
     private void requestFlags(int flags) {
         pendingPermission.clear();
@@ -296,14 +319,23 @@ public final class MainActivity extends Activity implements AudioService.Listene
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
     }
-    @Override public void changed(AudioService source) { if (service == source) publishState(); }
+    @Override public void changed(AudioService source) {
+        if (service == source) { resumeRememberedIfEligible(); publishState(); }
+    }
 
     private JSONObject state() throws JSONException {
-        JSONObject state = new JSONObject().put("platform", "android").put("version", "0.1.0-alpha.9")
+        JSONObject state = new JSONObject().put("platform", "android").put("version", "0.1.0-alpha.11")
                 .put("status", service == null ? "Preparando servicio de audio…" : service.message()).put("notice", notice)
                 .put("running", service != null && service.isRunning()).put("connected", service != null && service.isConnected())
                 .put("localFlags", service == null ? 0 : service.localFlags()).put("activeFlags", service == null ? 0 : service.activeFlags());
         if (service == null) return state;
+        RememberedPeer remembered = service.rememberedPeer();
+        state.put("pairing", new JSONObject().put("remembered", remembered != null)
+                .put("host", remembered == null ? "" : remembered.host)
+                .put("port", remembered == null ? Protocol.DEFAULT_PORT : remembered.port)
+                .put("mode", remembered == null ? "lan" : remembered.mode)
+                .put("resumeOnOpen", remembered != null && remembered.resumeOnOpen)
+                .put("savedFlags", remembered == null ? 0 : remembered.flags).put("error", service.pairingProblem()));
         state.put("settings", service.preferences().snapshot());
         AudioQualitySettings activeQuality = service.activeMicQuality();
         state.put("activeMicQuality", activeQuality == null ? JSONObject.NULL : AndroidPreferences.qualityJson(activeQuality));
@@ -311,7 +343,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         state.put("activeDesktopCodec", service.activeDesktopCodec() == null ? JSONObject.NULL : service.activeDesktopCodec());
         if (pairingDraft != null) state.put("pairingDraft", pairingDraft);
         state.put("devices", new JSONObject().put("input", AndroidDeviceCatalog.devices(this, true)).put("output", AndroidDeviceCatalog.devices(this, false)));
-        state.put("capabilities", new JSONObject().put("micDsp", true).put("desktopDsp", false)
+        state.put("capabilities", new JSONObject().put("micDsp", true).put("desktopDsp", false).put("backgroundService", true)
                 .put("echoCancellation", AndroidAudio.hasEchoCanceler()).put("noiseSuppression", AndroidAudio.hasNoiseSuppressor())
                 .put("hardwareAgc", AndroidAudio.hasAutomaticGain()).put("unprocessedSource", AndroidAudio.hasUnprocessedSource(this))
                 .put("adaptiveBuffer", true).put("qrPairing", getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)).put("recording", true).put("recordingFormats", new JSONArray().put("wav"))
@@ -373,7 +405,8 @@ public final class MainActivity extends Activity implements AudioService.Listene
         web.evaluateJavascript("window.OscumaHost&&window.OscumaHost.receive(" + message.toString() + ");", null);
     }
     private void showLicenses() throws java.io.IOException {
-        String text = readAsset("licenses/AudioShare-NOTICE.txt") + "\n\n" + readAsset("licenses/AudioShare-Apache-2.0.txt")
+        String text = "OscumaAudio Share · MIT\n\n" + readAsset("licenses/OscumaAudioShare-MIT.txt")
+                + "\n\n" + readAsset("licenses/AudioShare-NOTICE.txt") + "\n\n" + readAsset("licenses/AudioShare-Apache-2.0.txt")
                 + "\n\n" + readAsset("licenses/ZXing-NOTICE.txt") + "\n\n" + readAsset("licenses/ZXing-Android-Apache-2.0.txt")
                 + "\n\n" + readAsset("licenses/ZXing-Core-LICENSE.txt") + "\n\n" + readAsset("licenses/Concentus-LICENSE.txt")
                 + "\n\n" + readAsset("licenses/QRCode-LICENSE.txt") + "\n\n" + readAsset("licenses/AndroidX-NOTICE.txt");
@@ -495,6 +528,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
     @Override protected void onStart() {
         super.onStart(); visible = true;
+        resumeAttempted = suppressResumeOnNextStart; suppressResumeOnNextStart = false;
         bound = bindService(new Intent(this, AudioService.class), binding, BIND_AUTO_CREATE);
         main.post(poll);
     }
@@ -507,6 +541,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
     @Override protected void onSaveInstanceState(Bundle saved) {
         saved.putString("scanMode", scanMode); // Pairing codes deliberately are not saved.
+        saved.putBoolean("suppressResumeOnNextStart", suppressResumeOnNextStart);
         // Android can recreate the Activity while its system document picker is
         // open. Retain only the already-authorized export, never an arbitrary path
         // or a pairing secret, so the returned destination is still honored.
