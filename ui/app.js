@@ -62,7 +62,7 @@
   const nativeAvailable = nativeWindows || nativeAndroid;
   let state = {
     platform: nativeAndroid || new URLSearchParams(location.search).get('platform') === 'android' ? 'android' : 'windows',
-    version:'0.1.0-alpha.11',status:'Desconectado',running:false,connected:false,localFlags:0,activeFlags:0,
+    version:'0.1.0-alpha.12',status:'Desconectado',running:false,connected:false,localFlags:0,activeFlags:0,
     settings:{theme:'dark',accent:'purple',density:'comfortable',fontScale:100,reduceMotion:false,profile:'balanced',port:49821,connectionMode:'lan',desktopPercent:100,monitorPercent:100,microphonePercent:100,playbackPercent:100,bufferScale:2,loudnessGainMb:0,mic:{...dspDefaults},desktop:{...dspDefaults}},
     devices:{},stats:{},capabilities:{},connection:{},preview:!nativeAvailable
   };
@@ -204,7 +204,7 @@
   function render() {
     if(builtPlatform!==state.platform)build();applyAppearance();
     $('#preview-banner').hidden=!state.preview;
-    text('#platform-label',isAndroid()?'Android':'Windows');$$('.version').forEach(el=>el.textContent=state.version||'0.1.0-alpha.11');
+    text('#platform-label',isAndroid()?'Android':'Windows');$$('.version').forEach(el=>el.textContent=state.version||'0.1.0-alpha.12');
     const connected=!!state.connected,running=!!state.running;
     $('#connection-badge').className=`status-pill ${connected?'connected':running?'waiting':''}`;
     text('#connection-text',connected?'Conectado':running?'En espera':'Sin conexión');
@@ -356,12 +356,43 @@
     const addresses=state.connection?.addresses||[];
     if(!addresses.length)throw new Error('No hay una dirección disponible. Revisa el tipo de conexión.');
     if(typeof window.qrcode!=='function')throw new Error('No se encontró el generador QR incluido en la aplicación.');
+    const dialog=$('#settings-dialog');
+    let resizeQr=()=>{};
+    dialog.classList.add('qr-dialog');
     openDialog('Empareja con tu teléfono',content=>{
       const label=document.createElement('label');label.className='field';label.textContent='Dirección que usará el teléfono';const choices=document.createElement('select');choices.setAttribute('aria-label','Dirección para el código QR');addresses.forEach(a=>choices.add(new Option(String(a),String(a))));label.append(choices);content.append(label);
       const panel=document.createElement('div');panel.className='qr-panel';content.append(panel);
-      const help=document.createElement('p');help.className='field-hint';help.textContent='Abre Conexión → Escanear QR en Android. El escaneo rellena los datos; tú decides cuándo conectar.';content.append(help);
-      const refresh=()=>{const params=new URLSearchParams({v:'1',host:choices.value,port:String(state.settings.port||49821),code:state.pairCode,mode:state.connection?.mode||state.settings.connectionMode||'lan'});const code=window.qrcode(0,'M');code.addData(`oscumaaudio://pair?${params}`);code.make();panel.innerHTML=code.createSvgTag({cellSize:3,margin:0,scalable:true});};choices.addEventListener('change',refresh);refresh();
+      const help=document.createElement('p');help.id='qr-instructions';help.className='field-hint';help.textContent='En Android abre Conexión → Escanear QR. Mantén el teléfono vertical y encuadra el cuadrado completo, incluido el borde blanco. Acércalo o aléjalo hasta que se vea nítido. El escaneo rellena los datos; después revisa y pulsa Conectar.';content.append(help);
+      let frame=0,lastWidth=-1;
+      resizeQr=()=>{
+        if(!dialog.open||!panel.isConnected)return;
+        const svg=panel.querySelector('svg');if(!svg)return;
+        // The white quiet zone is part of the SVG: four complete modules on
+        // every side, regardless of CSS size, zoom, theme or window width.
+        const units=svg.viewBox.baseVal.width,dpr=window.devicePixelRatio||1;
+        const otherHeight=dialog.scrollHeight-panel.offsetHeight;
+        const available=Math.min(384,panel.clientWidth,Math.max(200,innerHeight-32-otherHeight));
+        // Quantize in screen pixels so DPI scaling never softens the modules.
+        const modulePixels=Math.max(1,Math.floor(available*dpr/units));
+        const size=units*modulePixels/dpr;
+        svg.style.width=`${size}px`;svg.style.height=`${size}px`;
+      };
+      const scheduleResize=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(resizeQr);};
+      const observer=new ResizeObserver(entries=>{
+        const width=entries[0]?.contentRect.width;
+        if(width!==lastWidth){lastWidth=width;scheduleResize();}
+      });
+      observer.observe(panel);window.addEventListener('resize',scheduleResize);
+      dialog.addEventListener('close',()=>{observer.disconnect();cancelAnimationFrame(frame);window.removeEventListener('resize',scheduleResize);dialog.classList.remove('qr-dialog');},{once:true});
+      const refresh=()=>{
+        const params=new URLSearchParams({v:'1',host:choices.value,port:String(state.settings.port||49821),code:state.pairCode,mode:state.connection?.mode||state.settings.connectionMode||'lan'});
+        const code=window.qrcode(0,'M');code.addData(`oscumaaudio://pair?${params}`);code.make();
+        panel.innerHTML=code.createSvgTag({cellSize:1,margin:4,title:'Código QR para emparejar OscumaAudio Share'});
+        panel.querySelector('svg').setAttribute('aria-describedby',help.id);
+        resizeQr();
+      };choices.addEventListener('change',refresh);refresh();
     });
+    resizeQr();
   }
   async function changeFlags(flags) {
     // Serialize state-dependent edits. Pause is an unconditional reduction and

@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.1.0-alpha.12 · Windows y Android
+
+- Escáner Android propio para QR: pantalla vertical, área de lectura cuadrada que se adapta al espacio disponible, guía sin la línea del visor de barras y enfoque continuo con alternativa automática según la cámara. Se mantiene la gestión de permisos y liberación de cámara de JourneyApps.
+- QR del PC más grande, con margen blanco dentro del SVG y escala que conserva módulos nítidos. El tamaño se adapta a la ventana sin deformar el símbolo.
+- Prueba de lectura de imágenes: el navegador genera capturas reales del QR para las tres rutas; ZXing decodifica sus píxeles y el parser Android verifica los datos. Se comprueban también el encuadre y el ciclo de vida de la actividad nativa. No sustituye una prueba de cámara y pantalla físicas.
+- Se conservan el emparejamiento, los canales recordados y la licencia MIT de alpha.11. El formato de emparejamiento y el protocolo de audio siguen siendo compatibles.
+
 ## 0.1.0-alpha.11 · Windows y Android
 
 - Licencia MIT para el código original del proyecto, incluida en ambas aplicaciones; se conservan las licencias y atribuciones de terceros.

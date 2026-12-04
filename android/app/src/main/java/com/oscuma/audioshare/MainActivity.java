@@ -193,9 +193,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
                     if (service.isRunning()) throw new IllegalStateException("Desconecta la sesión antes de escanear otro PC");
                     suppressResumeOnNextStart = true;
                     scanMode = service.preferences().text("connectionMode");
-                    new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                            .setPrompt("Escanea el QR de OscumaAudio Share en tu PC")
-                            .setBeepEnabled(false).setBarcodeImageEnabled(false).initiateScan();
+                    startActivityForResult(PairingQrCaptureActivity.createIntent(this), IntentIntegrator.REQUEST_CODE);
                     break;
                 case "connect": begin(payload); break;
                 case "disconnect": pendingPermission.clear(); service.disconnect(); notice = ""; break;
@@ -324,7 +322,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
 
     private JSONObject state() throws JSONException {
-        JSONObject state = new JSONObject().put("platform", "android").put("version", "0.1.0-alpha.11")
+        JSONObject state = new JSONObject().put("platform", "android").put("version", "0.1.0-alpha.12")
                 .put("status", service == null ? "Preparando servicio de audio…" : service.message()).put("notice", notice)
                 .put("running", service != null && service.isRunning()).put("connected", service != null && service.isConnected())
                 .put("localFlags", service == null ? 0 : service.localFlags()).put("activeFlags", service == null ? 0 : service.activeFlags());

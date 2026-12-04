@@ -19,9 +19,18 @@ jobs:
       - run: npm ci --prefix tests/web --ignore-scripts --no-audit --no-fund
       - run: node tests/web/node_modules/playwright/cli.js install --with-deps chromium --only-shell
       - name: Test the packaged interface and both native bridge contracts
+        env:
+          OAS_QR_FIXTURES_DIR: .tests-out/qr-images
         run: node tests/web-interface.test.cjs
       - name: Verify vendored source provenance and interface assets
         run: python3 scripts/verify-vendored.py
+      - name: Save actual pairing QR images for the Android decoder check
+        uses: actions/upload-artifact@v4
+        with:
+          name: oscuma-qr-test-images
+          path: .tests-out/qr-images/
+          include-hidden-files: true
+          if-no-files-found: error
   windows:
     runs-on: windows-latest
     steps:
@@ -110,9 +119,15 @@ jobs:
           name: OscumaAudioShare-Windows-x64-alpha
           path: publish/windows/
   android:
+    needs: interface
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read pairing QR images rendered by the interface job
+        uses: actions/download-artifact@v4
+        with:
+          name: oscuma-qr-test-images
+          path: .tests-out/qr-images/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -130,6 +145,8 @@ jobs:
           javac -d /tmp/oas-tests android/app/src/main/java/com/oscuma/audioshare/Protocol.java tests/ProtocolSmoke.java
           java -cp /tmp/oas-tests com.oscuma.audioshare.ProtocolSmoke
       - run: gradle -p android :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+      - name: Decode actual pairing QR pixels with the Android ZXing dependency
+        run: python3 scripts/check-qr-images.py .tests-out/qr-images
       - name: Verify native QR dependencies in the distributed APK
         run: python3 scripts/check-android-qr-apk.py android/app/build/outputs/apk/debug/app-debug.apk
       - name: Verify local interface and licenses in APK

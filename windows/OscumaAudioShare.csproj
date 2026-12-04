@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.1.0-alpha.11</Version>
+    <Version>0.1.0-alpha.12</Version>
     <AssemblyName>OscumaAudioShare</AssemblyName>
   </PropertyGroup>
   <ItemGroup>

@@ -1,4 +1,52 @@
-# Pruebas y límites: Windows y Android alpha.11
+# Pruebas y límites: Windows y Android alpha.12
+
+## Lectura del QR · alpha.12
+
+La actividad genérica de JourneyApps imponía orientación horizontal. Su marco
+predeterminado podía quedar rectangular y el decodificador recortaba la imagen a
+ese mismo marco. El lector ya aceptaba QR, pero la presentación parecía la de un
+código de barras. La actividad de emparejamiento ahora solicita orientación
+vertical y comparte un marco cuadrado adaptable entre la guía y el recorte real.
+Conserva la gestión de permisos y del ciclo de vida de cámara de JourneyApps.
+
+Los once casos de `QrCaptureActivityTest` comprueban permisos y liberación de la
+cámara, cancelación ante callbacks tardíos, orientación, foco admitido por el
+dispositivo y geometría de la guía. Un PNG real del QR anterior, con credenciales
+sintéticas, atraviesa el recorte calculado por `CameraPreview`, `SourceData` y el
+decodificador configurado por la actividad para rotaciones 0/90/180/270 grados,
+tanto en disposición vertical como horizontal. Otro caso rechaza Code128 para
+verificar que el lector sigue limitado a QR. Sumados a los siete casos de sesión
+recordada, se ejecutan dieciocho pruebas Android bajo Robolectric.
+
+El QR anterior de alpha.11 se decodificó correctamente en ocho capturas nítidas
+del navegador; no se reprodujo un símbolo corrupto ni un URI incompatible.
+Su tamaño y margen sí podían mejorarse: el margen CSS equivalía a unos 3,25
+módulos, mientras que el nuevo SVG incluye cuatro módulos blancos por cada lado.
+Este margen corresponde a la [zona libre especificada por DENSO WAVE](https://www.qrcode.com/en/howto/code.html).
+La ventana amplia muestra un QR de 366 px, frente a 220 px antes. El tamaño se
+ajusta a la ventana y a su escala de pantalla sin deformar los módulos.
+
+La prueba de interoperabilidad captura los píxeles del botón **Mostrar QR** real
+con Chromium. No reemplaza el generador ni inyecta un resultado de escaneo.
+ZXing Core 3.4.1, la dependencia de la aplicación Android, detecta y decodifica
+esos PNG; después `PairingRequest` comprueba los campos de emparejamiento.
+Se cubren LAN, Wi-Fi Direct y USB, ventanas de 320/390/768/1280 px y escalas de
+pantalla 1 y 2. Los ocho casos usan códigos y huellas sintéticos.
+
+El job de interfaz guarda las imágenes; Android las recibe y ejecuta:
+
+```sh
+OAS_QR_FIXTURES_DIR=.tests-out/qr-images node tests/web-interface.test.cjs
+python3 scripts/check-qr-images.py .tests-out/qr-images
+```
+
+El segundo comando requiere que Gradle ya haya resuelto la dependencia ZXing y
+que el JDK esté disponible. Respeta `GRADLE_USER_HOME` y `JAVA_HOME`; admite
+`--zxing-jar` si el JAR está en otro directorio. No descarga imágenes ni utiliza
+servicios de reconocimiento externos. La suite web comprueba además contraste,
+margen completo, tamaño cuadrado, DPI 1/1,25/2 y que mostrar el QR no conecte ni
+active audio. El reconocimiento desde una cámara, los reflejos y el enfoque de
+cada teléfono siguen requiriendo una comprobación física.
 
 
 ## Reanudación, segundo plano y rutas · alpha.11
@@ -17,9 +65,9 @@ Seis escenarios de SessionRoutingTests ejercitan el servidor TLS real con
 aperturas de captura/reproducción retenidas: fallo cancelado, éxito tardío
 liberado y fallo vigente propagado. La otra dirección sigue transportando audio.
 
-Android ejecuta doce pruebas bajo Robolectric: las cinco del escáner QR y
-siete de reanudación, autenticación, permisos, pausa, desconexión, notificación
-y permanencia en segundo plano. Una prueba JVM adicional utiliza el cifrado
+Android incluye siete pruebas de reanudación bajo Robolectric para autenticación,
+permisos, pausa, desconexión, notificación y permanencia en segundo plano, además
+de la cobertura del escáner QR. Una prueba JVM adicional utiliza el cifrado
 AES-GCM de producción para comprobar IV distintos, alteraciones y clave errónea.
 Estas pruebas no sustituyen Android Keystore, micrófonos o restricciones de
 batería en teléfonos físicos.

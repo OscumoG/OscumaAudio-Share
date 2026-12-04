@@ -1,6 +1,8 @@
 # OscumaAudio Share
 
-**Windows y Android v0.1.0-alpha.11 · interfaz web local · PCM/Opus · audio en ambas direcciones**
+**Windows y Android v0.1.0-alpha.12 · interfaz web local · PCM/Opus · audio en ambas direcciones**
+
+**Alpha.12:** escáner Android específico para QR, con pantalla vertical, encuadre cuadrado adaptable y enfoque continuo con alternativa automática. Windows muestra un QR más grande, con margen blanco incluido en la imagen y módulos nítidos. La verificación cruza imágenes reales del panel con el decodificador ZXing y el parser de emparejamiento de Android. [Cómo escanear](docs/connections.md#escanear-el-qr-del-pc) · [Pruebas y límites](docs/testing.md).
 
 **Alpha.11:** recuerda el emparejamiento y los canales elegidos, cierra Windows a la bandeja, mantiene Android en segundo plano y permite cambiar el destino del micrófono con ese canal pausado. La captura recomendada usa una salida WASAPI para evitar mezclar la fuente original y el resultado de TruckAudioSim. Conserva la corrección del escáner QR de alpha.10. [Reanudación y segundo plano](docs/remembered-sessions.md) · [Pruebas](docs/testing.md).
 
@@ -128,7 +130,7 @@ La [guía de conexiones](docs/connections.md) explica los permisos, el cierre de
 
 ## Instalar la aplicación Windows
 
-Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.11.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado. El panel web requiere Microsoft Edge WebView2 Runtime; si falta, se abre la interfaz nativa básica con una explicación. El runtime WebView2 no está incluido en este instalador.
+Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.12.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado. El panel web requiere Microsoft Edge WebView2 Runtime; si falta, se abre la interfaz nativa básica con una explicación. El runtime WebView2 no está incluido en este instalador.
 
 Puedes desinstalarla desde las aplicaciones instaladas de Windows o con `Uninstall.exe` dentro de su carpeta. Se conservan tus preferencias y los archivos adicionales que hayas colocado allí. Para reinstalar, cierra primero OscumaAudio y utiliza la misma ubicación; para una instalación nueva, elige una carpeta vacía llamada `OscumaAudioShare`.
 
@@ -161,7 +163,7 @@ gradle -p android :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-
 python scripts/check-android-qr-apk.py android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.11** (versionCode 11). Incluye el panel local en `assets/ui/` y las licencias en `assets/licenses/`. Usa firma de depuración; no es una distribución para tiendas. Los entornos de desarrollo y los trabajos de CI pueden utilizar certificados distintos: Android solo permite actualizar una instalación con una firma compatible. Si rechaza el APK por ese motivo, exporta los ajustes disponibles antes de desinstalar la versión anterior. `targetSdk` es 34 y `compileSdk` es 35.
+APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.12** (versionCode 12). Incluye el panel local en `assets/ui/` y las licencias en `assets/licenses/`. Usa firma de depuración; no es una distribución para tiendas. Los entornos de desarrollo y los trabajos de CI pueden utilizar certificados distintos: Android solo permite actualizar una instalación con una firma compatible. Si rechaza el APK por ese motivo, exporta los ajustes disponibles antes de desinstalar la versión anterior. `targetSdk` es 34 y `compileSdk` es 35.
 
 ### Pruebas y CI
 

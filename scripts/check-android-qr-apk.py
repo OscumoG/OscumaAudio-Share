@@ -17,6 +17,9 @@ from zipfile import BadZipFile, ZipFile
 
 REQUIRED_CLASSES = {
     "com.oscuma.audioshare.MainActivity",
+    "com.oscuma.audioshare.PairingQrCaptureActivity",
+    "com.oscuma.audioshare.PairingQrBarcodeView",
+    "com.oscuma.audioshare.PairingQrViewfinder",
     "com.journeyapps.barcodescanner.CaptureActivity",
     "com.journeyapps.barcodescanner.CaptureManager",
     "com.google.zxing.integration.android.IntentIntegrator",

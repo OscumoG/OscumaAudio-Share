@@ -25,6 +25,9 @@
         android:allowBackup="false" android:usesCleartextTraffic="false">
         <service android:name=".AudioService" android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|mediaPlayback" />
+        <activity android:name=".PairingQrCaptureActivity" android:exported="false"
+            android:screenOrientation="sensorPortrait"
+            android:windowSoftInputMode="stateAlwaysHidden" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -1,6 +1,6 @@
 # Conectar Windows y Android
 
-La **alpha.11** ofrece tres rutas. Todas transportan la misma sesión TLS y permiten enviar el micrófono y recibir el audio del PC simultáneamente. **Preparar el enlace no activa audio**. En el primer emparejamiento se inicia el servidor, se introduce o escanea su código y se habilita cada dirección en ambos extremos. El puerto predeterminado es `49821`; debe coincidir en las dos aplicaciones.
+La **alpha.12** ofrece tres rutas. Todas transportan la misma sesión TLS y permiten enviar el micrófono y recibir el audio del PC simultáneamente. **Preparar el enlace no activa audio**. En el primer emparejamiento se inicia el servidor, se introduce o escanea su código y se habilita cada dirección en ambos extremos. El puerto predeterminado es `49821`; debe coincidir en las dos aplicaciones.
 
 Desde alpha.11 se recuerdan el emparejamiento y los canales que elegiste. Al reabrir una sesión que dejaste activa, los canales pueden recuperarse después de autenticar el PC y comprobar los permisos y rutas disponibles. **Pausar** conserva ambos canales apagados; **Desconectar** desactiva la recuperación automática. Los códigos y la intención de reanudar se guardan protegidos, separados de los archivos de ajustes. Consulta [sesiones recordadas y segundo plano](remembered-sessions.md).
 
@@ -13,6 +13,15 @@ Las aplicaciones requieren Windows 10 2004 (build 19041) o posterior y Android 8
 | Túnel por cable con ADB | **USB mediante ADB** | **USB mediante ADB** | Android Platform-Tools en Windows, depuración USB y autorización del PC |
 
 La captura del audio del PC usa WASAPI sobre las salidas habituales y no necesita una salida virtual. La voz puede enviarse a un **cable o mezclador virtual existente**, seleccionando su extremo de reproducción y usando su extremo de grabación en la aplicación de destino. La entrada propia OscumaAudio Microphone permanece como alternativa pendiente de paquete firmado y validado. Consulta [la guía de destinos de voz](microphone.md); el monitor opcional sirve para escuchar la voz, pero por sí solo no crea un micrófono del sistema.
+
+## Escanear el QR del PC
+
+1. En Windows, inicia el servidor y abre **Conexión → Mostrar QR**. Elige la dirección de la red que comparte el teléfono.
+2. En Android, abre **Conexión → Escanear QR** y concede el permiso de cámara si lo solicita. Alpha.12 abre un visor vertical con marco cuadrado.
+3. Coloca el QR completo, incluido su borde blanco, dentro del marco. Deja unos centímetros de separación para que la cámara pueda enfocar y evita reflejos en la pantalla.
+4. Al reconocerlo se vuelve al panel con la dirección, el puerto y el código rellenados. Revisa los datos y pulsa **Conectar al PC**.
+
+Actualiza ambas aplicaciones a alpha.12 para usar el nuevo encuadre del teléfono y la imagen mejorada del PC. El formato QR sigue siendo compatible con versiones anteriores. Si una cámara no consigue enfocar, puedes introducir los mismos datos manualmente; el permiso de micrófono no es necesario para escanear.
 
 ## Red local / USB compartido
 

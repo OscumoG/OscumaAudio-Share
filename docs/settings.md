@@ -1,4 +1,4 @@
-# Ajustes e interfaz — alpha.11
+# Ajustes e interfaz — alpha.12
 
 La interfaz HTML/CSS/JavaScript se empaqueta dentro del EXE y el APK. Windows la
 muestra con WebView2 y Android con su WebView. El motor de audio sigue siendo
