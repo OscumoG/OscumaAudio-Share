@@ -277,11 +277,16 @@ FunctionEnd
 
 Function ${PREFIX}VerifyRoot
   ClearErrors
-  GetFullPathName $INSTDIR "$INSTDIR"
-  ${If} ${Errors}
+  ; Normalize lexically even when the target does not exist yet. Keep the input
+  ; intact until the API has returned a complete, non-truncated result.
+  StrCpy $0 "$INSTDIR"
+  System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r1, p 0) i.r2'
+  ${If} $2 <= 0
+  ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
     StrCpy $FailureMessage "No se puede resolver la carpeta de instalación."
     Call ${PREFIX}Fail
   ${EndIf}
+  StrCpy $INSTDIR "$1"
   ${GetFileName} "$INSTDIR" $0
   StrCmp $0 "OscumaAudioShare" RootNameValid
     StrCpy $FailureMessage "La carpeta de instalación debe llamarse OscumaAudioShare."
@@ -295,7 +300,12 @@ Function ${PREFIX}CheckRegistryLocation
   ClearErrors
   ReadRegStr $0 HKCU "${INSTALL_KEY}" "InstallLocation"
   ${If} $0 != ""
-    GetFullPathName $1 "$0"
+    System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r1, p 0) i.r2'
+    ${If} $2 <= 0
+    ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+      StrCpy $FailureMessage "No se puede resolver la carpeta registrada de instalación:$\r$\n$0"
+      Call ${PREFIX}Fail
+    ${EndIf}
     StrCmp $1 "$INSTDIR" RegistryLocationValid
       StrCpy $FailureMessage "Hay otra instalación registrada en:$\r$\n$0$\r$\n$\r$\nActualízala en esa carpeta o desinstálala antes de elegir otra ubicación."
       Call ${PREFIX}Fail
