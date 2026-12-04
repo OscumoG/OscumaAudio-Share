@@ -113,6 +113,17 @@ jobs:
           javac -d /tmp/oas-tests android/app/src/main/java/com/oscuma/audioshare/Protocol.java tests/ProtocolSmoke.java
           java -cp /tmp/oas-tests com.oscuma.audioshare.ProtocolSmoke
       - run: gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
+      - name: Verify Audio Share license and attribution in APK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
+              for name in ('AudioShare-Apache-2.0.txt', 'AudioShare-NOTICE.txt'):
+                  expected = (Path('docs/licenses') / name).read_bytes()
+                  assert apk.read('assets/licenses/' + name) == expected, f'Missing or changed license: {name}'
+          print('PASS Audio Share license and attribution packaged verbatim')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: OscumaAudioShare-Android-debug-alpha

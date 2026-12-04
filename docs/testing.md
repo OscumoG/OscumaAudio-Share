@@ -1,4 +1,4 @@
-# Pruebas y límites: Windows alpha.6 y Android alpha.5
+# Pruebas y límites: Windows y Android alpha.7
 
 ## Ejecutar las pruebas
 
@@ -15,6 +15,20 @@ Para solo las validaciones C#:
 ```sh
 dotnet run --project tests/ProtocolSmoke.csproj
 ```
+
+## Integración de Audio Share (alpha.7)
+
+La captura Windows y reproducción Android incluyen ports atribuidos de Audio Share v0.3.4; [procedencia y mapa de archivos](audio-share-integration.md). La suite usa el convertidor y el bombeo de paquetes de producción, además de las opciones de reproducción y control de efectos Android sin framework. No presenta esas pruebas como una ejecución de los dispositivos físicos.
+
+- Conversión de formatos PCM/float, canales, continuidad entre bloques, resampling y límites de salida hacia OAS1.
+- Silencio WASAPI, liberación de paquetes y cancelación a través de una fuente de captura sintética.
+- Tamaño y alineación del búfer Android, valores persistidos inválidos y manejo de efectos no disponibles o fallidos.
+- Sesiones TLS C#/Java dúplex, escrituras parciales y cambios independientes de ambas direcciones sobre las implementaciones existentes.
+- Compilación/lint Android y comprobación byte a byte de licencia y atribución dentro del APK. El instalador Windows exige los avisos de Audio Share y WDL en su payload.
+
+La validación local de alpha.7 completó la compilación Windows Release con **0 avisos y 0 errores**, la suite TLS completa y `assembleDebug`/`lintDebug` de Android (**0 errores, 50 avisos de lint**). También se compararon los dos assets de licencia con sus fuentes y se verificó la firma del APK.
+
+Para el resultado de la revisión entregada, usa el SHA de `VERSION.txt` y la evidencia de esa revisión en la [PR #1](https://github.com/OscumoG/OscumaAudio-Share/pull/1). La apertura real de endpoints, la latencia audible, los efectos OEM y el audio prolongado quedan para pruebas con PC/teléfono.
 
 ## Cobertura de la suite
 
@@ -43,7 +57,7 @@ dotnet run --project tests/ProtocolSmoke.csproj
 
 La suite se ejecuta en CI sobre Windows para incluir Schannel en el intercambio con Java; también se ejecutó localmente en Linux. La compilación local Windows se realiza con `EnableWindowsTargeting`; no ejecuta la interfaz ni WASAPI. Las pruebas de destinos existentes ejecutan la composición real con fábricas de audio sustituidas: no abren un driver de terceros ni demuestran que su extremo de grabación entregue voz a otra aplicación. Las pruebas de niveles no ejecutan `SharedPreferences`, los controles de la Activity ni `AudioTrack.setVolume` en un teléfono. Las pruebas del enlace verifican las reglas de los helpers; no ejecutan emparejamiento WinRT, radios P2P, el ciclo de vida real de Android ni un cable USB.
 
-## Compilación local y evidencia de CI
+## Evidencia anterior y trazabilidad de CI
 
 Windows alpha.6 cambia únicamente el destino de la voz y su selección. Android y OAS1 no cambian; el APK alpha.5 sigue siendo compatible. Para esa base alpha.5 se completaron localmente la compilación Windows con las proyecciones WinRT (**0 avisos y 0 errores**), `assembleDebug` de Android y la suite TLS. El último `lintDebug` del APK entregado terminó con **0 errores y 40 avisos**. Esos resultados históricos no se presentan como validación de la nueva ruta WASAPI a terceros.
 
@@ -51,17 +65,18 @@ Para Windows alpha.6, la compilación local Release terminó con **0 avisos y 0 
 
 | Revisión | Comprobación | Evidencia remota confirmada |
 |---|---|---|
+| `b9a14f4` · alpha.6 | Aplicaciones, TLS y ejecutable NSIS con instalación/reinstalación/desinstalación real en Windows | [Ejecución 47255484967 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47255484967) |
 | `64ded628` · alpha.5 | Aplicaciones Windows y Android, suite TLS Windows/Java y helpers de conexión | [Ejecución 47248088626 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47248088626); APK compatible con Windows alpha.6 |
 | `e2ae7db` · alpha.4 | Aplicaciones Windows y Android, incluida suite TLS Windows/Java | [Ejecución 47244766374 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47244766374) |
 | `e2ae7db` · alpha.4 | Pruebas nativas, controlador x64, InfVerif e Inf2Cat | [Ejecución 47244766296 completada correctamente](https://github.com/OscumoG/OscumaAudio-Share/actions/runs/47244766296); paquete de controlador sin firma de distribución |
 
-La tabla conserva la evidencia de las revisiones anteriores. Para la descarga Windows alpha.6, comprueba el SHA indicado en `VERSION.txt` y el resultado de esa misma revisión en el workflow [Build Windows and Android](https://github.com/OscumoG/OscumaAudio-Share/actions/workflows/build.yml) y la [PR #1](https://github.com/OscumoG/OscumaAudio-Share/pull/1). Allí se identifica la validación de las rutas, composición de destinos y preferencias nuevas. Una compilación o un test con dispositivos sintéticos no valida audio audible, compatibilidad de un driver, emparejamiento físico ni instalación del controlador propio.
+La tabla conserva la evidencia de las revisiones anteriores. Para la descarga actual, comprueba el SHA indicado en `VERSION.txt` y el resultado de esa misma revisión en el workflow [Build Windows and Android](https://github.com/OscumoG/OscumaAudio-Share/actions/workflows/build.yml) y la [PR #1](https://github.com/OscumoG/OscumaAudio-Share/pull/1). Allí se identifica la validación de las rutas, composición de destinos y preferencias nuevas. Una compilación o un test con dispositivos sintéticos no valida audio audible, compatibilidad de un driver, emparejamiento físico ni instalación del controlador propio.
 
 ## Controlador e instalación
 
 ### Instalador de la aplicación
 
-El paquete `.exe` de Windows alpha.6 se genera desde la publicación autocontenida con NSIS. El generador tiene pruebas de nombres y rutas de Windows, colisiones de mayúsculas, enlaces, archivos reservados, inventario incompleto y escape de nombres que contienen `$`.
+El paquete `.exe` de Windows se genera desde la publicación autocontenida con NSIS. El generador tiene pruebas de nombres y rutas de Windows, colisiones de mayúsculas, enlaces, archivos reservados, inventario incompleto y escape de nombres que contienen `$`.
 
 El job Windows de `build.yml` también ejecuta instalación silenciosa, reinstalación y desinstalación en un directorio desechable con espacios. Comprueba hashes de todos los archivos, registro HKCU, accesos directos y ausencia de inicio automático de la app en modo silencioso. Prueba rechazo de archivos bloqueados, carpeta ajena y junctions, y conservación de preferencias y archivos adicionales. Solo publica el artefacto del instalador cuando estas comprobaciones terminan correctamente. Consulta la ejecución de la revisión exacta en la PR y `VERSION.txt`; estas pruebas no equivalen a audio físico ni a instalar un controlador.
 
@@ -71,7 +86,7 @@ La distribución del instalador todavía no tiene firma Authenticode. La [guía 
 
 El proyecto [drivers/windows](../drivers/windows/README.md) tiene su propio workflow WDK y pruebas nativas del ring PCM. La preparación aplica cambios a una revisión fijada de SysVAD. Las pruebas del ring cubren bytes exactos, varios lectores, desbordamiento, silencio por falta de muestras e invalidación de generaciones; no cargan código kernel.
 
-La alpha.6 no modifica el controlador propio ni su contrato: mantiene versión **0.1.0.4 y ABI 1**. Tampoco relaja comprobaciones de firma o instalación. La evidencia WDK previa no equivale a una validación del controlador instalado ni de la ruta a dispositivos de terceros.
+La alpha.7 no modifica el controlador propio ni su contrato: mantiene versión **0.1.0.4 y ABI 1**. Tampoco relaja comprobaciones de firma o instalación. La evidencia WDK previa no equivale a una validación del controlador instalado ni de la ruta a dispositivos de terceros.
 
 El harness `drivers/windows/tests/lifecycle_tests.py` extrae los cuerpos preparados de ambas funciones de asignación DMA y del destructor del stream. Los compila con g++ y ASan/UBSan usando sustitutos de las API de Windows. Los ocho casos de asignación correcta/fallida —incluidos MDL incompletos y errores de mapeo— y la comprobación de drenaje de callbacks antes de liberar el miniport pasaron localmente. Su ejecución también está incorporada al trabajo Linux del workflow del controlador. Prueba esos cuerpos de código; no ejecuta PortCls, IRQL, planificación concurrente real ni carga un controlador. Los comandos de preparación y ejecución están en [las instrucciones nativas](../drivers/windows/README.md).
 

@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.1.0-alpha.7
+
+- Integra código de Audio Share de mkckr0, revisión `342751fe675367483170b002ec6054e243966dc0` / v0.3.4, adaptado de C++ a C# y de Kotlin a Java. Se conservan autoría, licencia Apache 2.0, avisos de modificación y trazabilidad de los archivos originales.
+- Captura de endpoint Windows mediante una adaptación del ciclo WASAPI y negociación de formato de Audio Share. Convierte el PCM nativo al formato estéreo 48 kHz / 16 bits de OAS1, drena paquetes, trata silencio y libera recursos ante cancelación o error. La captura con exclusión del propio proceso conserva su implementación.
+- Reproducción Android adaptada de `AudioPlayer.kt`: búfer de ×1 a ×10 del mínimo del dispositivo, volumen y realce `LoudnessEnhancer` de 0 a 3000 mB (0–30 dB). El realce comienza apagado; la ausencia de ese efecto conserva la reproducción normal.
+- Ajustes Android persistidos y validados. El búfer se aplica al volver a activar la recepción, sin cambiar el micrófono; volumen y realce se aplican desde el trabajador de reproducción durante la sesión.
+- TLS, emparejamiento, micrófono y audio PC simultáneos, destinos de voz existentes, Wi-Fi Direct y USB mantienen sus contratos. No se adopta el protocolo de red de Audio Share; sus clientes originales no son intercambiables con esta app.
+- Licencias y atribución incluidas en Windows y en los assets del APK; el instalador exige los avisos y la CI compara los assets Android con los archivos canónicos.
+- Windows y Android pasan a **alpha.7**. La compatibilidad básica OAS1 con el APK alpha.5 se mantiene, pero los controles nuevos requieren el APK actualizado.
+
+**Validación:** [suite y límites](docs/testing.md). Las pruebas de PCM y efectos simulados no sustituyen la validación de WASAPI, AudioTrack o efectos OEM en hardware. El controlador de micrófono no cambia (0.1.0.4 / ABI 1).
+
+
 ## 0.1.0-alpha.6 · Windows
 
 - Instalador `.exe` por usuario, en español, con accesos directos y desinstalación. Conserva ajustes y archivos adicionales; incluye .NET y no instala controladores. La compilación automatizada prueba instalación, reinstalación y retirada en Windows. Distribución de desarrollo sin firma digital.

@@ -6,10 +6,15 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../windows/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../windows/AudioRoutingOptions.cs" Link="AudioRoutingOptions.cs" />
     <Compile Include="../windows/MicrophonePlayback.cs" Link="MicrophonePlayback.cs" />
     <Compile Include="../windows/AudioLevels.cs" Link="AudioLevels.cs" />
+    <Compile Include="../windows/AudioSharePcmConverter.cs" Link="AudioSharePcmConverter.cs" />
+    <Compile Include="../windows/AudioShareCapturePump.cs" Link="AudioShareCapturePump.cs" />
     <Compile Include="../windows/AppPreferences.cs" Link="AppPreferences.cs" />
     <Compile Include="../windows/UsbAdbClient.cs" Link="UsbAdbClient.cs" />
     <Compile Include="../windows/UsbAdbDiscovery.cs" Link="UsbAdbDiscovery.cs" />

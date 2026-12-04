@@ -1,5 +1,17 @@
 # Componentes de terceros
 
+## Audio Share 0.3.4
+
+OscumaAudio Share incorpora código portado y adaptado de [Audio Share](https://github.com/mkckr0/audio-share), fijado al tag `v0.3.4` y al commit `342751fe675367483170b002ec6054e243966dc0`.
+
+Copyright 2022-2024 mkckr0 <https://github.com/mkckr0>
+
+La captura WASAPI y el reconocimiento de formatos de `server-core/src/win32/audio_manager_impl.cpp` se adaptan a C# en `AudioShareLoopbackCapture`, `AudioSharePcmConverter` y `AudioShareCapturePump`. La reproducción con `AudioTrack`, su liberación y el efecto de realce de `AudioPlayer.kt` se adaptan a Java en `AudioSharePlayback` y `AudioShareLoudness`; las opciones y controles de reproducción también toman sus rangos de `AudioScreen.kt` y sus valores de referencia de `values.xml`.
+
+Estas partes se distribuyen bajo **Apache License 2.0**. La licencia completa está en `docs/licenses/AudioShare-Apache-2.0.txt`; la atribución de esta distribución, en `docs/licenses/AudioShare-NOTICE.txt`. La revisión original no contiene un `NOTICE` separado. Los archivos derivados conservan los avisos originales e identifican sus modificaciones. Los hashes de origen y el mapa de archivos quedan en `third_party/audio-share/upstream.lock.json`.
+
+El paquete Windows incluye estos textos; el APK los incluye en `assets/licenses/`. La integración mantiene el protocolo y el emparejamiento de OscumaAudio Share. Los componentes de red, recursos y dependencias propios de la aplicación original no se incorporan. Detalles: `docs/audio-share-integration.md`.
+
 ## Controlador de micrófono: SysVAD / Windows Driver Samples
 
 El proyecto `drivers/windows` deriva de SysVAD de Microsoft Windows Driver Samples. La revisión upstream, sus archivos y sus hashes quedan fijados en `drivers/windows/upstream.lock.json`. El script de preparación conserva los avisos de Microsoft y aplica las modificaciones de OscumaAudio Share.
@@ -21,6 +33,16 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+
+## Cockos WDL: remuestreo incluido en NAudio.Core
+
+La conversión de frecuencia utiliza `NAudio.Dsp.WdlResampler`, distribuido dentro de NAudio.Core 2.2.1. Su cabecera identifica el motor original de Cockos WDL, el port a C# de Mark Heath y su uso en NAudio con permiso de Justin Frankel.
+
+Copyright (C) 2005 and later Cockos Incorporated
+
+Se conserva íntegra la cabecera de licencia y atribución de ese archivo en `docs/licenses/NAudio-WDL-LICENSE.txt`, incluida en la distribución Windows. La clase se utiliza desde la biblioteca existente; no se incorpora una copia modificada de su fuente al proyecto.
+
+Fuente de referencia: https://github.com/naudio/NAudio/blob/v2.2.1/NAudio.Core/Dsp/WdlResampler.cs
 
 ## .NET
 

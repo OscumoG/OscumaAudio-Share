@@ -27,6 +27,7 @@ public final class AudioService extends Service implements Session.Events {
     private static final int NOTIFICATION = 1;
     private static final String LEVEL_PREFERENCES = "com.oscuma.audioshare.audio_levels";
     private static final String MICROPHONE_PERCENT = "microphone_percent", PLAYBACK_PERCENT = "playback_percent";
+    private static final String PLAYBACK_BUFFER_SCALE = "playback_buffer_scale", PLAYBACK_LOUDNESS_MB = "playback_loudness_mb";
     interface Listener { void changed(AudioService service); }
     final class LocalBinder extends Binder { AudioService service() { return AudioService.this; } }
 
@@ -40,6 +41,9 @@ public final class AudioService extends Service implements Session.Events {
     private String message = "Desconectado", echoInfo = "", address = "";
     private boolean echoRequested;
     private AudioLevels levels = new AudioLevels();
+    private AudioSharePlaybackOptions playbackOptions = new AudioSharePlaybackOptions();
+    private String playbackInfo = "";
+    private Object playbackSessionToken;
     private WifiDirectLink directLink;
     private ConnectionMode connectionMode = ConnectionMode.LAN;
     private boolean directForeground;
@@ -47,6 +51,7 @@ public final class AudioService extends Service implements Session.Events {
     @Override public void onCreate() {
         super.onCreate();
         levels = loadAudioLevels(this);
+        playbackOptions = loadPlaybackOptions(this);
         directLink = new WifiDirectLink(this, this::directChanged);
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Sesión de audio", NotificationManager.IMPORTANCE_LOW);
         channel.setDescription("Conexión de audio con el PC y botón para detenerla");
@@ -63,6 +68,7 @@ public final class AudioService extends Service implements Session.Events {
     int activeFlags() { return activeFlags; }
     String message() { return message; }
     String echoInfo() { return echoInfo; }
+    String playbackInfo() { return playbackInfo; }
     String address() { return address; }
     boolean echoRequested() { return echoRequested; }
     ConnectionMode connectionMode() { return connectionMode; }
@@ -85,10 +91,33 @@ public final class AudioService extends Service implements Session.Events {
         else publish();
     }
     AudioLevels.Snapshot audioLevels() { return levels.snapshot(); }
+    AudioSharePlaybackOptions.Snapshot playbackOptions() { return playbackOptions.snapshot(); }
 
     static AudioLevels loadAudioLevels(Context context) {
         java.util.Map<String, ?> saved = context.getSharedPreferences(LEVEL_PREFERENCES, MODE_PRIVATE).getAll();
         return AudioLevels.fromSaved(saved.get(MICROPHONE_PERCENT), saved.get(PLAYBACK_PERCENT));
+    }
+
+    static AudioSharePlaybackOptions loadPlaybackOptions(Context context) {
+        java.util.Map<String, ?> saved = context.getSharedPreferences(LEVEL_PREFERENCES, MODE_PRIVATE).getAll();
+        return AudioSharePlaybackOptions.fromSaved(saved.get(PLAYBACK_BUFFER_SCALE), saved.get(PLAYBACK_LOUDNESS_MB));
+    }
+
+    /** Preferences only. Buffer changes take effect at the next speaker open. */
+    void setPlaybackOptions(int bufferScale, int loudnessGainMb) {
+        playbackOptions.set(bufferScale, loudnessGainMb);
+        getSharedPreferences(LEVEL_PREFERENCES, MODE_PRIVATE).edit()
+                .putInt(PLAYBACK_BUFFER_SCALE, bufferScale).putInt(PLAYBACK_LOUDNESS_MB, loudnessGainMb).apply();
+        if (listener != null) listener.changed(this);
+    }
+
+    private void playbackChanged(Object token, String info) {
+        main.post(() -> {
+            // A closing worker from an old connection must not overwrite a new session.
+            if (session == null || playbackSessionToken != token) return;
+            playbackInfo = info;
+            if (listener != null) listener.changed(this);
+        });
     }
 
     /** Called on the UI thread. Audio workers apply the snapshot on their next block. */
@@ -117,8 +146,12 @@ public final class AudioService extends Service implements Session.Events {
             // P2P session through LAN after its selected link has disappeared.
             address = connectionMode.serverAddress(intent.getStringExtra("host"), directLink.snapshot().serverAddress);
             echoRequested = intent.getBooleanExtra("echo", false);
+            Object token = new Object();
+            playbackSessionToken = token;
+            playbackInfo = "";
             Session next = new Session(address, intent.getIntExtra("port", Protocol.DEFAULT_PORT),
-                    intent.getStringExtra("code"), echoRequested, new AndroidAudio(this, levels), this);
+                    intent.getStringExtra("code"), echoRequested,
+                    new AndroidAudio(this, levels, playbackOptions, info -> playbackChanged(token, info)), this);
             session = next; connected = false; localFlags = activeFlags = 0;
             message = "Conectando y verificando identidad…";
             echoInfo = echoRequested ? "Reducción de eco solicitada; pendiente de abrir el micrófono" : "Reducción de eco desactivada";
@@ -181,9 +214,10 @@ public final class AudioService extends Service implements Session.Events {
         boolean releaseDirect = directForeground || connectionMode == ConnectionMode.WIFI_DIRECT;
         directForeground = false;
         Session previous = session; session = null;
+        playbackSessionToken = null;
         if (previous != null) previous.stop();
         connected = false; localFlags = activeFlags = 0;
-        message = reason; echoInfo = "";
+        message = reason; echoInfo = ""; playbackInfo = "";
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -248,6 +282,7 @@ public final class AudioService extends Service implements Session.Events {
         listener = null;
         if (session != null) session.stop();
         session = null;
+        playbackSessionToken = null;
         directForeground = false;
         directLink.close();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();

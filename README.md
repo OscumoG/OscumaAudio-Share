@@ -1,12 +1,14 @@
 # OscumaAudio Share
 
-**Windows v0.1.0-alpha.6 · Android v0.1.0-alpha.5 compatible · audio en ambas direcciones**
+**Windows y Android v0.1.0-alpha.7 · código de Audio Share integrado · audio en ambas direcciones**
 
 Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, puedes elegir un **cable o mezclador virtual ya instalado**. El proyecto también conserva su entrada propia **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 
-**Estado de esta alpha:** Windows añade una alternativa temporal que entrega la voz a un dispositivo de reproducción existente mediante WASAPI. Un cable virtual lleva esa señal a su extremo de grabación, que eliges como micrófono en la aplicación de destino. No se incluye ni instala un controlador de terceros. El controlador propio sigue pendiente de firma de distribución y validación en hardware; su ausencia ya no impide usar un cable existente. Las pruebas automáticas y sus límites se detallan en [Pruebas y CI](docs/testing.md).
+**Estado de esta alpha:** incorpora código de [Audio Share, de mkckr0](https://github.com/mkckr0/audio-share), fijado en v0.3.4 y adaptado a C# y Java. La captura del dispositivo Windows usa su ciclo WASAPI y negociación de formato; Android incorpora su reproductor con búfer y realce configurables. Se conservan los avisos de autoría y Apache 2.0. [Qué código se reutilizó y cómo se conecta](docs/audio-share-integration.md).
 
-Esta revisión cambia únicamente Windows y mantiene el protocolo OAS1: **el APK alpha.5 sigue siendo compatible**. Conserva Wi-Fi Direct nativo y preparación de USB mediante ADB desde la interfaz. Wi-Fi Direct es experimental hasta completar pruebas con adaptadores y teléfonos reales. USB mediante ADB requiere Android Platform-Tools instalado por separado, depuración USB y autorización del teléfono; no es un protocolo USB Accessory nativo.
+Se mantienen el micrófono y audio PC simultáneos, TLS y el protocolo OAS1. **El APK alpha.7 añade los controles de reproducción nuevos**; el APK alpha.5 sigue siendo compatible con la sesión básica. Los clientes originales de Audio Share usan otro protocolo y no son intercambiables con OscumaAudio Share. El destino del micrófono puede seguir siendo un cable virtual existente; el controlador propio continúa pendiente de firma de distribución y validación física.
+
+Conserva Wi-Fi Direct nativo y preparación de USB mediante ADB desde la interfaz. Wi-Fi Direct es experimental hasta completar pruebas con adaptadores y teléfonos reales. USB mediante ADB requiere Android Platform-Tools instalado por separado, depuración USB y autorización del teléfono; no es un protocolo USB Accessory nativo. [Pruebas y límites](docs/testing.md).
 
 ## Las dos rutas
 
@@ -26,6 +28,8 @@ El modo existente utiliza el extremo de reproducción del cable únicamente para
 - Selector de red local/USB compartido, Wi-Fi Direct o USB mediante ADB. Preparar el enlace conserva el audio apagado.
 - Controles independientes de micrófono y audio PC, **Activar ambos** y **Pausar todo**.
 - Niveles ajustables durante la sesión, restablecimiento al 100 % y preferencias locales para la siguiente apertura.
+- Reproducción Android adaptada de Audio Share: búfer de ×1 a ×10 del mínimo del dispositivo y realce de 0 a 30 dB, apagado por defecto. El búfer se aplica al volver a habilitar la recepción; volumen y realce pueden cambiar durante la sesión.
+- Captura del endpoint Windows adaptada de Audio Share, con conversión al PCM de OAS1, tratamiento de silencio y liberación de cada paquete WASAPI.
 - Captura, entrega de audio, recepción de red y envío de red en trabajadores independientes.
 - TLS con certificado fijado por huella SHA-256 y código aleatorio por sesión; sin cuentas ni servidores externos.
 - PCM de 48 kHz y 16 bits: mono hacia Windows y estéreo hacia Android.
@@ -106,7 +110,7 @@ La [guía de conexiones](docs/connections.md) explica los permisos, el cierre de
 
 ## Instalar la aplicación Windows
 
-Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.6.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado.
+Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.7.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado.
 
 Puedes desinstalarla desde las aplicaciones instaladas de Windows o con `Uninstall.exe` dentro de su carpeta. Se conservan tus preferencias y los archivos adicionales que hayas colocado allí. Para reinstalar, cierra primero OscumaAudio y utiliza la misma ubicación; para una instalación nueva, elige una carpeta vacía llamada `OscumaAudioShare`.
 
@@ -138,7 +142,7 @@ JDK 17, Gradle 8.9 y Android SDK 35:
 gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
 ```
 
-APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`. La entrega Windows alpha.6 utiliza el APK **alpha.5**, sin cambios de protocolo ni de Android. Usa firma de depuración; no es una distribución para tiendas. `targetSdk` es 34 y `compileSdk` es 35.
+APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.7**. Incluye las licencias de Audio Share en `assets/licenses/` y los ajustes nuevos de reproducción. Usa firma de depuración; no es una distribución para tiendas. `targetSdk` es 34 y `compileSdk` es 35.
 
 ### Pruebas y CI
 

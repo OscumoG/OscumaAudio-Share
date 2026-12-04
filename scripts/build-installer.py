@@ -26,6 +26,8 @@ REQUIRED_FILES = {
     "README.md", "THIRD_PARTY_NOTICES.md", "VERSION.txt",
     "DOTNET-LICENSE.txt", "DOTNET-ThirdPartyNotices.txt",
     "docs/licenses/NSIS-LICENSE.txt",
+    "docs/licenses/AudioShare-Apache-2.0.txt", "docs/licenses/AudioShare-NOTICE.txt",
+    "docs/licenses/NAudio-WDL-LICENSE.txt",
 }
 DEVICE_NAME = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
 

@@ -2,7 +2,7 @@
 
 Windows actúa como servidor y Android como cliente. Una conexión TLS transporta audio en ambos sentidos. El modo simultáneo no alterna entre grabar y escuchar: mantiene ambos recorridos activos en paralelo.
 
-Windows alpha.6 añade un destino de voz existente como alternativa al puente KS propio. Android y OAS1 no cambian: el APK alpha.5 sigue siendo compatible.
+La alpha.7 integra adaptaciones atribuidas de Audio Share v0.3.4 en la captura del endpoint Windows y la reproducción Android. El transporte sigue siendo OAS1 sobre TLS y mantiene el destino de voz existente añadido en la alpha.6. La sesión básica conserva compatibilidad con el APK alpha.5; los nuevos ajustes Android pertenecen a la alpha.7. [Procedencia y mapa de integración](audio-share-integration.md).
 
 ## Enlace de red y sesión de audio
 
@@ -34,6 +34,10 @@ La retirada de un mapeo propio vuelve a comprobar número de serie, transporte y
 Se elige una de esas rutas; el backend no abre la entrada propia cuando se ha seleccionado un dispositivo existente. El monitor opcional recibe una copia con un nivel de reproducción independiente. La app enumera salidas de reproducción para el modo existente; no identifica por nombre una marca, no descubre automáticamente el extremo de grabación asociado y no intenta escribir a cualquier dispositivo que solo exponga captura.
 
 **Audio del PC → teléfono:** Windows captura directamente con WASAPI, encola PCM estéreo y lo envía desde su escritor TLS. Android recibe las tramas y su trabajador de reproducción alimenta `AudioTrack` sin bloquear esperando al otro sentido. Esta ruta no depende del controlador del micrófono ni crea una salida virtual.
+
+En la ruta de dispositivo seleccionado, `AudioShareLoopbackCapture` adapta la selección, negociación de formato y ciclo de captura de `audio_manager::do_loopback_recording` de Audio Share. `AudioShareCapturePump` libera cada paquete y trata el indicador de silencio; `AudioSharePcmConverter` convierte el formato nativo al PCM estéreo de 48 kHz y 16 bits que exige OAS1. La opción que excluye el propio proceso continúa usando `ProcessLoopbackCapture`.
+
+En Android, `AndroidAudio.openSpeaker` delega en `AudioSharePlayback`, adaptación de la configuración, escritura y liberación del reproductor upstream. El multiplicador de búfer se decide al abrir la salida; cambiarlo no reinicia el micrófono. La ganancia `LoudnessEnhancer` se aplica sobre la sesión de reproducción si el dispositivo dispone del efecto. `Session.playLoop` sigue conservando las escrituras parciales y el apagado independiente. No se incorpora el protocolo TCP/UDP de upstream.
 
 ## Niveles en los trabajadores de audio
 

@@ -64,7 +64,7 @@ internal sealed class MainWindow : Form
         port.Value = preferences.Port;
         connection = new ConnectionPanel(() => (int)port.Value);
         desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
-        Text = "OscumaAudio Share · v0.1.0-alpha.6";
+        Text = "OscumaAudio Share · v0.1.0-alpha.7";
         ClientSize = new Size(650, 780); MinimumSize = new Size(620, 540);
         BackColor = Color.FromArgb(25, 18, 37); ForeColor = Color.FromArgb(239, 233, 249);
         Font = new Font("Segoe UI", 10);

@@ -3,10 +3,8 @@ package com.oscuma.audioshare;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
-import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.AudioEffect;
@@ -17,9 +15,14 @@ import java.util.function.Consumer;
 final class AndroidAudio implements AudioDevices {
     private final Context context;
     private final AudioLevels levels;
-    AndroidAudio(Context context, AudioLevels levels) {
+    private final AudioSharePlaybackOptions playbackOptions;
+    private final Consumer<String> playbackInfo;
+    AndroidAudio(Context context, AudioLevels levels, AudioSharePlaybackOptions playbackOptions,
+                 Consumer<String> playbackInfo) {
         this.context = context.getApplicationContext();
         this.levels = java.util.Objects.requireNonNull(levels, "levels");
+        this.playbackOptions = java.util.Objects.requireNonNull(playbackOptions, "playbackOptions");
+        this.playbackInfo = java.util.Objects.requireNonNull(playbackInfo, "playbackInfo");
     }
 
     static boolean hasEchoCanceler() {
@@ -85,45 +88,6 @@ final class AndroidAudio implements AudioDevices {
     }
 
     @Override public Speaker openSpeaker() throws IOException {
-        int min = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        if (min <= 0) throw new IOException("Salida PCM no compatible");
-        AudioTrack track = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setAudioFormat(new AudioFormat.Builder().setSampleRate(48000)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(Math.max(min, Protocol.DESKTOP_BYTES * 2))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
-        try {
-            if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new IOException("No se pudo abrir la salida");
-            int initialVolume = levels.snapshot().playbackPercent;
-            setTrackVolume(track, initialVolume);
-            track.play();
-            return new Speaker() {
-                private int appliedVolume = initialVolume;
-                @Override public int write(byte[] pcm, int offset, int count) throws IOException {
-                    int requestedVolume = levels.snapshot().playbackPercent;
-                    if (requestedVolume != appliedVolume) {
-                        // Native AudioTrack calls stay on the playback worker, even for live UI edits.
-                        setTrackVolume(track, requestedVolume);
-                        appliedVolume = requestedVolume;
-                    }
-                    int written = track.write(pcm, offset, count, AudioTrack.WRITE_NON_BLOCKING);
-                    if (written < 0) throw new IOException("AudioTrack: " + written);
-                    return written;
-                }
-                @Override public void close() {
-                    try { track.pause(); track.flush(); }
-                    catch (IllegalStateException ignored) { }
-                    finally { track.release(); }
-                }
-            };
-        } catch (IOException | RuntimeException e) { track.release(); throw e; }
-    }
-
-    private static void setTrackVolume(AudioTrack track, int percent) throws IOException {
-        if (track.setVolume(percent / 100f) != AudioTrack.SUCCESS)
-            throw new IOException("No se pudo ajustar el volumen del audio del PC");
+        return AudioSharePlayback.open(levels, playbackOptions, playbackInfo);
     }
 }

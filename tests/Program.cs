@@ -5,6 +5,7 @@ StateTests.Run();
 RoutingTests.Run();
 MicrophonePlaybackTests.Run();
 AudioPreferencesTests.Run();
+AudioShareCaptureTests.Run();
 await UsbAdbTests.Run();
 MicrophoneProtocolTests.Run();
 InstallerTests.Run();

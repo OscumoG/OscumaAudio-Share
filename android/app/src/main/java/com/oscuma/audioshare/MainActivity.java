@@ -1,7 +1,29 @@
+/*
+ * Playback buffer/loudness controls adapted from Audio Share's AudioScreen.kt.
+ * Copyright 2022-2024 mkckr0 <https://github.com/mkckr0>
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * Modified for OscumaAudio Share: Java/View controls and service-owned settings
+ * instead of Compose/DataStore; range 1-10 and 0-3000 mB, default buffer 2.
+ * Upstream: mkckr0/audio-share commit 342751fe675367483170b002ec6054e243966dc0,
+ * android-app/app/src/main/java/io/github/mkckr0/audio_share_app/ui/screen/AudioScreen.kt.
+ */
 package com.oscuma.audioshare;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -9,6 +31,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.net.Uri;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
@@ -17,9 +40,9 @@ import android.widget.*;
 public final class MainActivity extends Activity implements AudioService.Listener {
     private static final int MIC_PERMISSION = 20, NOTIFICATION_PERMISSION = 21, DIRECT_PERMISSION = 22;
     private EditText host, port, code;
-    private Button connect, both, resetLevels;
+    private Button connect, both, resetLevels, resetPlaybackOptions;
     private Switch mic, receive, echo;
-    private SeekBar microphoneGain, playbackVolume;
+    private SeekBar microphoneGain, playbackVolume, playbackBufferScale, playbackLoudness;
     private Spinner transport, directPeers;
     private ArrayAdapter<WifiDirectLink.Peer> directPeersAdapter;
     private LinearLayout directPanel;
@@ -28,6 +51,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
     private ConnectionMode selectedMode = ConnectionMode.LAN;
     private String manualAddress = "";
     private TextView status, micStatus, audioStatus, echoStatus, microphoneGainLabel, playbackVolumeLabel;
+    private TextView playbackBufferLabel, playbackLoudnessLabel, playbackTuningStatus;
     private AudioService service;
     private boolean bound, updating, visible;
     private int pendingPermissionFlags = -1;
@@ -46,7 +70,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
         int p = (int) (20 * getResources().getDisplayMetrics().density); root.setPadding(p, p, p, p);
         ScrollView scroll = new ScrollView(this); scroll.addView(root);
         TextView title = label(root, "OscumaAudio Share"); title.setTextSize(25);
-        label(root, "Windows + Android · v0.1.0-alpha.5");
+        label(root, "Windows + Android · v0.1.0-alpha.7");
         label(root, "Conexión con Windows");
         transport = new Spinner(this); transport.setSaveEnabled(false);
         ArrayAdapter<ConnectionMode> modes = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, ConnectionMode.values());
@@ -105,10 +129,37 @@ public final class MainActivity extends Activity implements AudioService.Listene
         updateLevelLabels();
         label(root, "Los niveles se pueden ajustar sin desconectar. Una ganancia superior al 100 % puede distorsionar una voz fuerte.");
         label(root, "Poner el micrófono al 0 % silencia la señal; usa su interruptor para detener la captura.");
+        label(root, "Búfer y realce del audio del PC");
+        AudioSharePlaybackOptions.Snapshot savedPlayback = AudioService.loadPlaybackOptions(this).snapshot();
+        playbackBufferLabel = label(root, "");
+        playbackBufferScale = playbackSlider(root, "Multiplicador del búfer de reproducción",
+                AudioSharePlaybackOptions.MAX_BUFFER_SCALE - 1, savedPlayback.bufferScale - 1);
+        playbackLoudnessLabel = label(root, "");
+        playbackLoudness = playbackSlider(root, "Realce del audio recibido",
+                AudioSharePlaybackOptions.MAX_LOUDNESS_MB / AudioSharePlaybackOptions.LOUDNESS_STEP_MB,
+                savedPlayback.loudnessGainMb / AudioSharePlaybackOptions.LOUDNESS_STEP_MB);
+        resetPlaybackOptions = new Button(this); resetPlaybackOptions.setText("Restablecer búfer y realce");
+        root.addView(resetPlaybackOptions);
+        resetPlaybackOptions.setOnClickListener(v -> {
+            if (service != null) service.setPlaybackOptions(AudioSharePlaybackOptions.DEFAULT_BUFFER_SCALE,
+                    AudioSharePlaybackOptions.DEFAULT_LOUDNESS_MB);
+        });
+        updatePlaybackLabels();
+        label(root, "Un búfer mayor permite acumular más audio y puede añadir retardo. El cambio se aplica al apagar y volver a activar Recibir audio del PC; el micrófono puede seguir activo.");
+        label(root, "El realce cambia durante la reproducción y depende del teléfono. Empieza con poco realce para evitar distorsión.");
+        playbackTuningStatus = label(root, "Los ajustes se aplicarán al activar la recepción.");
         status = label(root, "Desconectado");
         label(root, "Puedes usar ambas direcciones a la vez. Cada una también debe estar habilitada en Windows.");
         label(root, "La sesión continúa con la pantalla bloqueada. Detén el audio desde aquí o desde la notificación.");
-        label(root, "Usa auriculares para evitar eco acústico. En Windows, la voz usa la entrada OscumaAudio Microphone; el audio del PC se captura directamente, sin salida virtual.");
+        label(root, "Usa auriculares para evitar eco acústico. En Windows, elige la entrada OscumaAudio Microphone o un cable virtual instalado para la voz; el audio del PC se captura directamente.");
+        label(root, "Código de audio basado en Audio Share (mkckr0), Apache 2.0.");
+        Button upstream = new Button(this); upstream.setText("Proyecto Audio Share"); root.addView(upstream);
+        upstream.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/mkckr0/audio-share"))); }
+            catch (RuntimeException error) { Toast.makeText(this, "No hay un navegador disponible", Toast.LENGTH_SHORT).show(); }
+        });
+        Button licenses = new Button(this); licenses.setText("Licencia y atribuciones de Audio Share"); root.addView(licenses);
+        licenses.setOnClickListener(v -> showAudioShareLicense());
         mic.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
         receive.setOnCheckedChangeListener((button, checked) -> { if (!updating) requestFlags(checkboxFlags()); });
         both.setOnClickListener(v -> requestFlags(3));
@@ -168,6 +219,50 @@ public final class MainActivity extends Activity implements AudioService.Listene
     private void updateLevelLabels() {
         microphoneGainLabel.setText("Ganancia del micrófono: " + microphoneGain.getProgress() + " %");
         playbackVolumeLabel.setText("Volumen del audio del PC: " + playbackVolume.getProgress() + " %");
+    }
+    private SeekBar playbackSlider(LinearLayout root, String description, int maximum, int value) {
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(maximum); slider.setProgress(value); slider.setSaveEnabled(false);
+        slider.setContentDescription(description);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (updating || !fromUser || service == null) return;
+                service.setPlaybackOptions(playbackBufferScale.getProgress() + 1,
+                        playbackLoudness.getProgress() * AudioSharePlaybackOptions.LOUDNESS_STEP_MB);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        root.addView(slider);
+        return slider;
+    }
+    private void updatePlaybackLabels() {
+        playbackBufferLabel.setText("Búfer: " + (playbackBufferScale.getProgress() + 1) + "× el mínimo del teléfono");
+        int decibels = playbackLoudness.getProgress();
+        playbackLoudnessLabel.setText("Realce: " + decibels + " dB" + (decibels == 0 ? " (apagado)" : ""));
+    }
+    private void showAudioShareLicense() {
+        try {
+            String text = readAsset("licenses/AudioShare-NOTICE.txt") + "\n\n" +
+                    readAsset("licenses/AudioShare-Apache-2.0.txt");
+            TextView content = new TextView(this); content.setText(text); content.setTextSize(12);
+            content.setTextIsSelectable(true);
+            int padding = (int) (16 * getResources().getDisplayMetrics().density);
+            content.setPadding(padding, padding, padding, padding);
+            ScrollView scroll = new ScrollView(this); scroll.addView(content);
+            new AlertDialog.Builder(this).setTitle("Audio Share · licencia y atribuciones")
+                    .setView(scroll).setPositiveButton("Cerrar", null).show();
+        } catch (java.io.IOException error) {
+            Toast.makeText(this, "No se pudieron abrir las licencias incluidas", Toast.LENGTH_LONG).show();
+        }
+    }
+    private String readAsset(String name) throws java.io.IOException {
+        try (java.io.InputStream input = getAssets().open(name);
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            for (int read; (read = input.read(buffer)) != -1;) output.write(buffer, 0, read);
+            return new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        }
     }
     private int checkboxFlags() { return (mic.isChecked() ? 1 : 0) | (receive.isChecked() ? 2 : 0); }
 
@@ -270,10 +365,15 @@ public final class MainActivity extends Activity implements AudioService.Listene
         mic.setChecked((source.localFlags() & 1) != 0); receive.setChecked((source.localFlags() & 2) != 0);
         AudioLevels.Snapshot levels = source.audioLevels();
         microphoneGain.setProgress(levels.microphonePercent); playbackVolume.setProgress(levels.playbackPercent);
+        AudioSharePlaybackOptions.Snapshot playback = source.playbackOptions();
+        playbackBufferScale.setProgress(playback.bufferScale - 1);
+        playbackLoudness.setProgress(playback.loudnessGainMb / AudioSharePlaybackOptions.LOUDNESS_STEP_MB);
         if (running) echo.setChecked(source.echoRequested());
         updating = false;
         updateLevelLabels();
+        updatePlaybackLabels();
         microphoneGain.setEnabled(true); playbackVolume.setEnabled(true); resetLevels.setEnabled(true);
+        playbackBufferScale.setEnabled(true); playbackLoudness.setEnabled(true); resetPlaybackOptions.setEnabled(true);
         host.setEnabled(!running); port.setEnabled(!running); code.setEnabled(!running); echo.setEnabled(!running);
         mic.setEnabled(ready); receive.setEnabled(ready); both.setEnabled(ready && source.localFlags() != 3);
         connect.setEnabled(true); connect.setText(running ? (ready ? "Desconectar" : "Cancelar") : "Conectar");
@@ -281,6 +381,9 @@ public final class MainActivity extends Activity implements AudioService.Listene
         audioStatus.setText("Audio del PC: " + direction(source, 2));
         status.setText(source.message());
         if (!source.echoInfo().isEmpty()) echoStatus.setText(source.echoInfo());
+        playbackTuningStatus.setText((source.activeFlags() & Protocol.DESKTOP_FLAG) == 0
+                ? "Los ajustes se aplicarán al activar la recepción."
+                : source.playbackInfo().isEmpty() ? "Preparando la reproducción…" : source.playbackInfo());
         if (!running) pendingPermissionFlags = -1;
         renderTransport();
     }
@@ -294,6 +397,9 @@ public final class MainActivity extends Activity implements AudioService.Listene
         updating = true; mic.setChecked(false); receive.setChecked(false); updating = false;
         mic.setEnabled(false); receive.setEnabled(false); both.setEnabled(false); connect.setEnabled(service != null);
         microphoneGain.setEnabled(service != null); playbackVolume.setEnabled(service != null); resetLevels.setEnabled(service != null);
+        playbackBufferScale.setEnabled(service != null); playbackLoudness.setEnabled(service != null);
+        resetPlaybackOptions.setEnabled(service != null);
+        playbackTuningStatus.setText("Los ajustes se aplicarán al activar la recepción.");
         host.setEnabled(true); port.setEnabled(true); code.setEnabled(true); echo.setEnabled(true);
         connect.setText("Conectar"); status.setText("Desconectado");
         renderTransport();
