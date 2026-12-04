@@ -37,7 +37,8 @@ internal sealed class ServerSession
         var req = new CertificateRequest("CN=OscumaAudio Share", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         using var temp = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(7));
-        certificate = new X509Certificate2(temp.Export(X509ContentType.Pfx), (string?)null, X509KeyStorageFlags.EphemeralKeySet);
+        // Schannel necesita acceso al contenedor de clave de Windows; EphemeralKeySet puede fallar.
+        certificate = new X509Certificate2(temp.Export(X509ContentType.Pfx), (string?)null, X509KeyStorageFlags.UserKeySet);
     }
 
     private static Channel<byte[]> MakeQueue() => Channel.CreateBounded<byte[]>(
