@@ -19,6 +19,7 @@ internal static class StudioInterfaceTests
     private static void Settings()
     {
         var baseline = new StudioPreferences { Port = 52345, CaptureDeviceId = "chosen-output", ExistingDeviceId = "virtual-cable",
+            ExistingMicrophoneId = "virtual-cable-capture",
             StartWithWindows = true, ShortcutsEnabled = true, PushToTalk = true };
         // Existing alpha.9 files have no closeToTray key. Their old minimize
         // preference must not turn the newly requested X-button behavior off.
@@ -42,6 +43,17 @@ internal static class StudioInterfaceTests
         Check.That(!exported.Contains("startWithWindows") && !exported.Contains("shortcutsEnabled") && !exported.Contains("pushToTalk") &&
             !exported.Contains("monitorEnabled") && !exported.Contains("pairCode"), "Export retained an activation setting or secret");
         var imported = new StudioPreferences().Import(exported);
+        Check.That(imported.ExistingMicrophoneId == baseline.ExistingMicrophoneId && imported.ExistingDeviceId == baseline.ExistingDeviceId,
+            "Profile export/import lost the separate capture and render identities");
+        var legacyDestination = baseline.Import("""{"schemaVersion":1,"settings":{"existingDeviceId":"legacy-render"}}""");
+        Check.That(legacyDestination.ExistingMicrophoneId == null && legacyDestination.ExistingDeviceId == "legacy-render",
+            "An old render-only profile retained an unrelated current capture instead of requesting migration");
+        foreach (string emptyId in new[] { "null", "\"\"", "\" \"" })
+        {
+            var cleared = baseline.Import("{\"schemaVersion\":1,\"settings\":{\"existingMicrophoneId\":" + emptyId + "}}");
+            Check.That(cleared.ExistingMicrophoneId == null && cleared.ExistingDeviceId == null,
+                "An explicitly cleared input profile retained the old render route and could reselect its microphone");
+        }
         Check.That(imported.Theme == "light" && imported.Desktop.GainDb == -6 && !imported.StartWithWindows && !imported.ShortcutsEnabled,
             "Import did not restore preferences without local OS integration opt-ins");
         var crossPlatform = baseline.Import("""{"application":"OscumaAudioShare","schemaVersion":1,"settings":{"theme":"light","mic":{"enabled":true},"microphonePercent":75}}""");

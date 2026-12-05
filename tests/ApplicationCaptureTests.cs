@@ -23,7 +23,8 @@ internal static class ApplicationCaptureTests
         catch (InvalidOperationException) { }
         var endpoint = process with { CaptureApplication = false };
         Check.That(!endpoint.CanShareDesktop, "An inactive application ID changed endpoint routing");
-        var duplicate = process with { MicrophoneMode = MicrophoneDestinationMode.ExistingDevice, ExistingDeviceId = "headphones" };
+        var duplicate = process with { MicrophoneMode = MicrophoneDestinationMode.ExistingDevice, ExistingDeviceId = "headphones",
+            ExistingMicrophoneId = "paired-capture" };
         Check.That(!duplicate.SupportsDuplex, "Application capture bypassed the duplicate monitor guard");
         Console.WriteLine("PASS per-application process tree exclusion and routing identity guards");
     }

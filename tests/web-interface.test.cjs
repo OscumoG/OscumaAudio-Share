@@ -21,12 +21,13 @@ function fixture(platform) {
     settings:{theme:'dark',accent:'purple',density:'comfortable',fontScale:100,reduceMotion:true,profile:'balanced',port:49821,
       host:'192.168.1.20',connectionMode:'lan',desktopPercent:100,monitorPercent:100,microphonePercent:100,playbackPercent:100,
       bufferScale:2,loudnessGainMb:0,adaptiveBuffer:false,inputDeviceId:'',outputDeviceId:'',microphoneSource:'mic',
-      echoCancellation:false,noiseSuppression:false,hardwareAgc:false,microphoneMode:'existing',existingDeviceId:'cable',
+      echoCancellation:false,noiseSuppression:false,hardwareAgc:false,microphoneMode:'existing',existingDeviceId:'steam-render',existingMicrophoneId:'steam-capture',
       captureDeviceId:'speakers',monitorDeviceId:'speakers',excludeOwnAudio:true,monitorEnabled:false,captureScope:'system',captureProcessId:'',
       closeToTray:true,minimizeToTray:false,startWithWindows:false,shortcutsEnabled:false,pushToTalk:false,idleTimeoutMinutes:0,
       mic:dsp,desktop:dsp,micQuality:quality,desktopQuality:quality},
-    devices:{capture:[{id:'speakers',name:'Altavoces (prueba)'}],monitor:[{id:'speakers',name:'Altavoces (prueba)'}],
-      microphone:[{id:'cable',name:'Cable virtual (prueba)'}],input:[{id:'1',name:'Micrófono (prueba)'}],output:[{id:'2',name:'Auriculares (prueba)'}],
+    devices:{capture:[{id:'speakers',name:'Altavoces (Realtek High Definition Audio)'},{id:'steam-render',name:'Altavoces (Steam Streaming Microphone)'},{id:'cable-render',name:'CABLE Input (VB-Audio Virtual Cable)'}],
+      monitor:[{id:'speakers',name:'Altavoces (Realtek High Definition Audio)'}],
+      microphone:[{id:'steam-capture',name:'Micrófono (Steam Streaming Microphone)'},{id:'physical-capture',name:'Micrófono (Realtek High Definition Audio)'},{id:'cable-capture',name:'CABLE Output (VB-Audio Virtual Cable)'}],input:[{id:'1',name:'Micrófono (prueba)'}],output:[{id:'2',name:'Auriculares (prueba)'}],
       applications:[{id:'123:456',name:'Aplicación de prueba'}]},
     connection:{mode:'lan',addresses:['192.168.1.20'],canSelectMode:true,canStart:true,
       direct:{supported:true,busy:false,ready:true,status:'Enlace de prueba',serverAddress:'192.168.49.1',peers:[{id:'peer',address:'peer',name:'PC de prueba'}]}},
@@ -155,19 +156,43 @@ async function assertQrPresentation(page) {
         await page.evaluate(()=>{
           window.__state.localFlags=2;window.__state.activeFlags=2;
           Object.assign(window.__state.capabilities,{canChangeRoutes:false,canChangeMicRoute:true,canChangeCaptureRoute:false});
-          window.__state.devices.microphone.push({id:'other-cable',name:'Otro cable virtual (prueba)'});window.__publish();
+          window.__publish();
         });
         assert.equal(await page.locator('[data-setting="microphoneMode"]').isEnabled(),true,'Listening to the PC must not lock the paused microphone destination');
         assert.equal(await page.locator('[data-setting="captureScope"]').isDisabled(),true,'An active capture route stays locked until paused');
         assert.equal(await page.locator('[data-setting="port"]').isDisabled(),true,'Changing the listening port still needs a stopped server');
-        await page.locator('[data-setting="existingDeviceId"]').selectOption('other-cable');
-        await page.waitForFunction(()=>window.__state.settings.existingDeviceId==='other-cable');
+        const micInput=page.getByLabel('Entrada de micrófono',{exact:true});
+        assert.equal(await page.locator('[data-setting="existingDeviceId"]').count(),0,'The internal render route must never be offered as a selectable microphone');
+        assert.equal(await micInput.inputValue(),'steam-capture','Restore the selected recording endpoint, not its internal playback endpoint');
+        assert.deepEqual(await micInput.locator('option').evaluateAll(options=>options.map(option=>[option.value,option.textContent])),[
+          ['', 'Seleccionar dispositivo…'],
+          ['steam-capture','Micrófono (Steam Streaming Microphone)'],
+          ['physical-capture','Micrófono (Realtek High Definition Audio)'],
+          ['cable-capture','CABLE Output (VB-Audio Virtual Cable)']
+        ],'The microphone destination must contain recording inputs only, even when outputs are available elsewhere');
+        assert.match(await page.locator('[data-setting="captureDeviceId"]').textContent(),/Altavoces \(Steam Streaming Microphone\)/,'Render endpoints remain available for desktop capture');
+        await micInput.selectOption('cable-capture');
+        await page.waitForFunction(()=>window.__state.settings.existingMicrophoneId==='cable-capture');
+        assert.deepEqual(await page.evaluate(()=>window.__requests.findLast(r=>r.action==='updateSettings').payload.patch),
+          {existingMicrophoneId:'cable-capture'},'Choosing a microphone sends its capture ID only; the native host resolves the render route');
+        assert.equal(await page.evaluate(()=>window.__state.settings.existingDeviceId),'steam-render','The interface must not guess or overwrite the internal render endpoint');
+        await micInput.selectOption('');
+        await page.waitForFunction(()=>window.__state.settings.existingMicrophoneId==='');
+        assert.equal(await micInput.inputValue(),'','A destination can remain unselected without defaulting to a speaker or the first input');
+        await micInput.selectOption('steam-capture');
+        await page.waitForFunction(()=>window.__state.settings.existingMicrophoneId==='steam-capture');
+        await page.locator('[data-setting="microphoneMode"]').focus();
+        await page.evaluate(()=>{window.__state.settings.existingMicrophoneId=null;window.__publish();});
+        assert.equal(await micInput.inputValue(),'','Clearing a native selection or importing an empty destination must reset the selector');
+        await page.evaluate(()=>{window.__state.settings.existingMicrophoneId='steam-capture';window.__publish();});
+        assert.equal(await micInput.inputValue(),'steam-capture');
         assert.equal(await page.evaluate(()=>window.__state.localFlags),2,'Choosing a mic destination must preserve desktop audio without enabling the mic');
         await page.evaluate(()=>{
           window.__state.localFlags=1;window.__state.activeFlags=1;
           Object.assign(window.__state.capabilities,{canChangeMicRoute:false,canChangeCaptureRoute:true});window.__publish();
         });
         assert.equal(await page.locator('[data-setting="microphoneMode"]').isDisabled(),true);
+        assert.equal(await micInput.isDisabled(),true,'An active microphone keeps its selected recording input locked');
         assert.equal(await page.locator('[data-setting="captureScope"]').isEnabled(),true,'A paused capture can be changed while the microphone stays active');
         await page.locator('[data-setting="captureScope"]').selectOption('application');
         await page.locator('#capture-process-field').waitFor({state:'visible'});

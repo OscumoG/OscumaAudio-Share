@@ -25,6 +25,7 @@ internal sealed record StudioPreferences
     public string? MonitorDeviceId { get; init; }
     public string MicrophoneMode { get; init; } = "integrated";
     public string? ExistingDeviceId { get; init; }
+    public string? ExistingMicrophoneId { get; init; }
     public bool ExcludeOwnAudio { get; init; }
     public string ConnectionMode { get; init; } = "lan";
     public bool MinimizeToTray { get; init; }
@@ -60,7 +61,7 @@ internal sealed record StudioPreferences
         if (CaptureScope is not ("system" or "endpoint" or "application")) throw new InvalidDataException("Origen del audio del PC desconocido.");
         if (IdleTimeoutMinutes is < 0 or > 240) throw new InvalidDataException("La desconexión por inactividad debe estar entre 0 y 240 minutos.");
         if (PushToTalk && !ShortcutsEnabled) throw new InvalidDataException("Pulsar para hablar necesita que los atajos globales estén activados.");
-        foreach (string? id in new[] { CaptureDeviceId, MonitorDeviceId, ExistingDeviceId })
+        foreach (string? id in new[] { CaptureDeviceId, MonitorDeviceId, ExistingDeviceId, ExistingMicrophoneId })
             if (id != null && (id.Length > 4096 || id.Any(char.IsControl))) throw new InvalidDataException("Identificador de dispositivo inválido.");
         if (Desktop == null) throw new InvalidDataException("Faltan los ajustes del audio del PC.");
         Desktop.Validate();
@@ -74,6 +75,7 @@ internal sealed record StudioPreferences
         Port = legacy.Port, DesktopPercent = legacy.DesktopPercent,
         MonitorPercent = legacy.MonitorPercent, CaptureDeviceId = legacy.CaptureDeviceId,
         MonitorDeviceId = legacy.MonitorDeviceId, ExistingDeviceId = legacy.ExistingDeviceId,
+        ExistingMicrophoneId = legacy.ExistingMicrophoneId,
         // Earlier native versions enabled all-endpoint process capture by
         // default. Start their web profile with the single-output route too.
         ExcludeOwnAudio = false, CaptureScope = "endpoint",
@@ -165,6 +167,16 @@ internal sealed record StudioPreferences
             if (field.Name is "startWithWindows" or "shortcutsEnabled" or "pushToTalk")
                 throw new InvalidDataException("Inicio de Windows y atajos se activan desde los controles locales, no desde un perfil.");
             if (!androidOnly.Contains(field.Name)) applicable[field.Name] = JsonNode.Parse(field.Value.GetRawText());
+        }
+        // Old profiles selected a render endpoint. Resolve its capture partner
+        // at the host; never retain an unrelated capture from the current profile.
+        if (applicable.ContainsKey("existingDeviceId") && !applicable.ContainsKey("existingMicrophoneId"))
+            applicable["existingMicrophoneId"] = null;
+        else if (applicable.ContainsKey("existingMicrophoneId") &&
+            string.IsNullOrWhiteSpace(applicable["existingMicrophoneId"]?.GetValue<string>()))
+        {
+            applicable["existingMicrophoneId"] = null;
+            applicable["existingDeviceId"] = null;
         }
         return Patch(JsonSerializer.SerializeToElement(applicable, Json));
     }

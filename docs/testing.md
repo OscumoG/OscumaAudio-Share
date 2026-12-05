@@ -1,4 +1,41 @@
-# Pruebas y límites: Windows y Android alpha.12
+# Pruebas y límites: Windows y Android alpha.13
+
+## Selector de entradas de micrófono · alpha.13
+
+`MicrophoneDestinationTests` ejercita el resolvedor de producción con catálogos
+sintéticos de entradas y salidas separados: Steam Streaming Microphone localizado
+y renombrado, VB-CABLE base y variantes A/B/C/D, entradas físicas, extremos
+ausentes y asociaciones ambiguas. La migración de un render guardado exige una
+única entrada reconocida y nunca reemplaza una captura guardada por otro destino.
+Estas pruebas verifican la decisión de ruta, sin abrir WASAPI ni un controlador.
+
+La suite de navegador ejecuta los archivos reales de `ui/` con el puente nativo
+simulado. El catálogo incluye las salidas de Steam/Realtek y CABLE Input en la
+captura del PC, y las entradas Steam/Realtek y CABLE Output en el destino del
+micrófono. Comprueba la lista exacta de entradas, el envío exclusivo del ID de
+captura `existingMicrophoneId`, selección vacía, limpieza de una selección nula
+procedente del host y el bloqueo independiente de cada canal. No expone un campo
+seleccionable para el render interno `existingDeviceId`.
+
+El selector y el emparejamiento interno son comprobaciones distintas: un
+micrófono físico o un bus de mezclador puede enumerarse correctamente sin una
+ruta compatible para recibir voz. Tampoco basta con que coincidan marcas o un
+contenedor de dispositivo. Las comprobaciones no demuestran captura audible en
+Discord, funcionamiento real de Steam/VB-CABLE ni continuidad al desconectar un
+driver; esos casos permanecen en la matriz de hardware al final de este documento.
+
+### Comprobaciones de esta corrección
+
+La compilación Release de Windows con .NET 8 SDK 8.0.428 terminó sin errores ni
+advertencias en Linux con Windows targeting. Pasaron las 19 secciones C# y la
+suite de navegador completa, incluidos los casos de importación que borran una
+entrada y la migración que conserva por separado captura y reproducción.
+También se verificaron las fuentes vendorizadas, licencias y assets locales.
+
+El instalador de esta entrega se genera localmente con NSIS 3.11 a partir de una
+publicación autocontenida win-x64. Esta revisión todavía no ejecutó el instalador
+ni WASAPI en Windows real. La suite Java↔C# completa, Android y los casos nativos
+del instalador permanecen pendientes del workflow de esta revisión.
 
 ## Lectura del QR · alpha.12
 
@@ -279,12 +316,15 @@ Pendiente en un equipo Windows autorizado: firma de distribución, pertenencia a
 |---|---|---|
 | Recepción sola | Denegar permiso de micrófono, activar solo audio PC en ambos | Se escucha el PC; indicador de captura Android apagado |
 | Controlador propio ausente | Iniciar sin su paquete y activar audio PC | Audio PC disponible; entrada propia marcada como no disponible; el modo existente sigue seleccionable |
-| Cable existente | Elegir CABLE Input, seleccionar CABLE Output en una grabadora o Discord y activar micrófono en ambos extremos | Voz en la otra app sin abrir ni requerir el driver propio |
+| Cable existente | Elegir CABLE Output en OscumaAudio y en una grabadora o Discord; activar micrófono en ambos extremos | Voz en la otra app mediante su CABLE Input interno, sin requerir el driver propio |
+| Steam Streaming Microphone | Elegir su entrada de micrófono en OscumaAudio y en la grabadora; verificar que Steam Streaming Speakers no aparece en ese selector | Voz en la grabadora mediante el extremo interno de Steam Streaming Microphone |
+| Entradas sin ruta | Elegir micrófono físico, driver con solo captura o un bus Voicemeeter | Entrada visible con explicación y micrófono deshabilitado; audio del PC independiente |
+| Migración del destino | Abrir ajustes antiguos que seleccionaban el render de Steam/VB-CABLE; repetir sin su entrada o con pareja ambigua | Solo una pareja reconocida migra; una entrada guardada conserva prioridad y no se sustituye |
 | Cable y audio simultáneos | Capturar la salida física habitual, entregar voz al cable y activar ambas direcciones | Audio PC en Android y voz en la otra aplicación simultáneamente |
 | Selección explícita | Abrir sin destino existente guardado o deshabilitar el dispositivo guardado antes de actualizar dispositivos | Destino sin selección disponible; no se usa la salida predeterminada ni se cae al monitor/KS |
 | Dispositivo retirado | Deshabilitar o retirar el cable seleccionado antes de activar voz y durante una sesión | Error de audio comunicado; no se cambia a otra salida ni se reproduce voz allí |
-| Monitor y cable | Seleccionar el mismo endpoint para ambos destinos | Se bloquea la voz duplicada, también con exclusión de proceso |
-| Retorno del cable | Seleccionar el cable tanto para voz como para captura del PC sin exclusión | Cada dirección puede usarse sola; activar ambas explica y bloquea el retorno |
+| Monitor y cable | Elegir CABLE Output como entrada y su CABLE Input interno como salida del monitor | Se bloquea la voz duplicada, también con exclusión de proceso |
+| Retorno del cable | Elegir CABLE Output como entrada y CABLE Input como captura del PC sin exclusión | Cada dirección puede usarse sola; activar ambas explica y bloquea el retorno |
 | Monitor independiente del cable | Grabar el extremo de captura del cable y variar el monitor entre 0 y 100 % | La copia del cable conserva sus muestras; cambia solo la escucha local |
 | Micrófono solo | Instalar paquete firmado, autorizar micrófono, activar solo esa dirección | Voz en OscumaAudio Microphone; no se reproduce por los altavoces |
 | Ambas | Con el controlador, activar ambas, reproducir música y hablar | Música en Android y voz en la entrada de Windows simultáneamente |
@@ -307,4 +347,4 @@ Pendiente en un equipo Windows autorizado: firma de distribución, pertenencia a
 | Wi-Fi Direct | Crear en Windows, buscar/enlazar desde Android, confirmar y conectar audio | Windows es propietario del grupo; IPv4 real en ambos extremos; sin captura antes de activarla. Verificar también pérdida de grupo y cierre antes/después de iniciar audio |
 | USB mediante ADB | Autorizar un teléfono por cable, prepararlo y probar retirada/reconexión | Sesión por loopback; otro teléfono o transporte exige preparación nueva; mapeos ajenos conservados. Comprobar también cierre con dispositivo desconectado |
 
-Estos casos de hardware están pendientes, incluida la nueva ruta WASAPI hacia cables o mezcladores existentes y Wi-Fi Direct nativo, que se ofrece como experimental. Todavía no se han medido latencia audible, deriva en sesiones largas, rendimiento energético ni compatibilidad con fabricantes/controladores. No se presentan las pruebas sintéticas como validación de hardware. Un búfer pequeño solicitado no garantiza una latencia equivalente. Consulta [los destinos de voz](microphone.md) y [cómo preparar cada conexión](connections.md) antes de realizar estas pruebas.
+Estos casos de hardware están pendientes, incluido el emparejamiento de entradas con su ruta WASAPI interna para Steam Streaming Microphone y VB-CABLE y Wi-Fi Direct nativo, que se ofrece como experimental. Todavía no se han medido latencia audible, deriva en sesiones largas, rendimiento energético ni compatibilidad con fabricantes/controladores. No se presentan las pruebas sintéticas como validación de hardware. Un búfer pequeño solicitado no garantiza una latencia equivalente. Consulta [los destinos de voz](microphone.md) y [cómo preparar cada conexión](connections.md) antes de realizar estas pruebas.

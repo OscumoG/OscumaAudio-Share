@@ -1,6 +1,6 @@
 # Instalador de la aplicación Windows
 
-El instalador `OscumaAudioShare-Setup-x64-v0.1.0-alpha.7.exe` empaqueta la publicación autocontenida Windows x64. Es independiente del instalador del controlador que se encuentra en `scripts/install-microphone.ps1`: no instala drivers ni requiere elevación para instalar la aplicación en el perfil del usuario.
+El instalador `OscumaAudioShare-Setup-x64-v0.1.0-alpha.13.exe` empaqueta la publicación autocontenida Windows x64. Es independiente del instalador del controlador que se encuentra en `scripts/install-microphone.ps1`: no instala drivers ni requiere elevación para instalar la aplicación en el perfil del usuario.
 
 ## Uso
 
@@ -9,7 +9,7 @@ El instalador `OscumaAudioShare-Setup-x64-v0.1.0-alpha.7.exe` empaqueta la publi
 3. El acceso de Inicio se crea siempre; puedes desmarcar el componente del escritorio.
 4. Abre la aplicación desde su acceso directo. Conecta el teléfono y habilita cada dirección de audio cuando quieras utilizarla.
 
-La ubicación predeterminada es `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Se necesita Windows x64 nativo, Windows 10 2004/build 19041 o posterior. El runtime .NET está incluido; el APK alpha.7 incorpora los ajustes de reproducción de Audio Share. El protocolo sigue siendo compatible con el APK alpha.5.
+La ubicación predeterminada es `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Se necesita Windows x64 nativo, Windows 10 2004/build 19041 o posterior. El runtime .NET está incluido; el cambio del selector de micrófono es local a Windows y permite conservar el APK actual. El protocolo PCM/Opus no cambia.
 
 La desinstalación está disponible en las aplicaciones instaladas de Windows y mediante `Uninstall.exe`. Conserva `%LOCALAPPDATA%\OscumaAudioShare\settings.json` y los archivos ajenos al paquete. Si quedan archivos adicionales, su carpeta también queda conservada. El programa instalado debe estar cerrado para reinstalar o desinstalar; el asistente informa del bloqueo sin terminar procesos por su cuenta.
 
@@ -26,7 +26,7 @@ Publica primero la aplicación y copia README, CHANGELOG, avisos de terceros, `d
 ```powershell
 dotnet publish windows/OscumaAudioShare.csproj -c Release -r win-x64 --self-contained true -o publish/windows
 # Completar las instrucciones, licencias y VERSION.txt como en build.yml.
-python scripts/build-installer.py --payload publish/windows --output publish/installer/OscumaAudioShare-Setup-x64-v0.1.0-alpha.7.exe --makensis "C:\Program Files (x86)\NSIS\makensis.exe"
+python scripts/build-installer.py --payload publish/windows --output publish/installer/OscumaAudioShare-Setup-x64-v0.1.0-alpha.13.exe --makensis "C:\Program Files (x86)\NSIS\makensis.exe"
 ```
 
 `--version` es opcional: por defecto se lee del proyecto Windows. El generador exige una publicación autocontenida, rechaza enlaces, nombres ambiguos de Windows y colisiones de mayúsculas, y genera una lista fija de archivos para instalar/desinstalar. Los archivos de desinstalación no se eligen mediante un manifiesto editable en el equipo instalado.

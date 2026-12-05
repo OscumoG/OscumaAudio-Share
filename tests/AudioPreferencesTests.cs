@@ -43,6 +43,7 @@ internal static class AudioPreferencesTests
             {
                 Port = 55000, CaptureDeviceId = "physical-speakers", MonitorDeviceId = "headphones",
                 MicrophoneMode = MicrophoneDestinationMode.ExistingDevice, ExistingDeviceId = "installed-virtual-render",
+                ExistingMicrophoneId = "installed-virtual-capture",
                 ExcludeOwnAudio = false, DesktopPercent = 37, MonitorPercent = 0
             };
             file.Save(preferred);
@@ -50,7 +51,7 @@ internal static class AudioPreferencesTests
             // Persistence must never contain session permission or a pairing secret.
             using (var json = JsonDocument.Parse(File.ReadAllText(path)))
             {
-                var allowed = new HashSet<string> { "SchemaVersion", "Port", "CaptureDeviceId", "MonitorDeviceId", "MicrophoneMode", "ExistingDeviceId", "ExcludeOwnAudio", "DesktopPercent", "MonitorPercent" };
+                var allowed = new HashSet<string> { "SchemaVersion", "Port", "CaptureDeviceId", "MonitorDeviceId", "MicrophoneMode", "ExistingDeviceId", "ExistingMicrophoneId", "ExcludeOwnAudio", "DesktopPercent", "MonitorPercent" };
                 Check.That(json.RootElement.EnumerateObject().All(p => allowed.Remove(p.Name)) && allowed.Count == 0,
                     "Unexpected session state is being persisted");
             }

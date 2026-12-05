@@ -1,32 +1,39 @@
 # Destinos de la voz en Windows
 
-OscumaAudio separa la captura del audio del PC de la publicación de la voz del teléfono. La primera utiliza WASAPI loopback sobre las salidas habituales. Para la segunda, Windows alpha.6 permite elegir entre **Dispositivo existente (cable / mezclador virtual)** y **Entrada propia OscumaAudio**. El APK Android alpha.5 sigue siendo compatible; la elección cambia el destino Windows de las muestras recibidas, no el protocolo de red.
+OscumaAudio separa la captura del audio del PC de la publicación de la voz del teléfono. La primera utiliza WASAPI loopback sobre la salida elegida. Para la segunda puedes elegir **Dispositivo existente** o **Entrada propia OscumaAudio**. Desde Windows alpha.13, **Entrada de micrófono** muestra únicamente las entradas de grabación activas de Windows, con sus nombres reales. La selección cambia el destino Windows de las muestras recibidas; conserva el protocolo de red existente.
 
 ## Usar un dispositivo existente
 
-Esta alternativa temporal utiliza WASAPI para escribir la voz en un dispositivo de **reproducción** seleccionado. Un cable o mezclador virtual expone además un extremo de **grabación** que otras aplicaciones pueden seleccionar como micrófono. No hace falta instalar el controlador propio de OscumaAudio para usar esa ruta.
+Selecciona la entrada que también usarás en Discord, en el juego o en la aplicación de llamadas. OscumaAudio identifica por separado la ruta interna que puede alimentarla. Para Steam Streaming Microphone y VB-CABLE, el controlador virtual recibe la voz en su extremo de reproducción y la entrega a su extremo de grabación. Esa salida interna no aparece como opción en el selector de micrófonos.
 
-1. Instala tu cable o mezclador desde su proveedor, si aún no está instalado. OscumaAudio no incluye, descarga ni instala esos controladores.
-2. Pulsa **Actualizar dispositivos**, elige **Dispositivo existente (cable / mezclador virtual)** y selecciona el extremo de reproducción que recibirá la voz.
-3. En Discord, el juego u otra aplicación, selecciona el extremo de grabación que corresponda a ese cable o al bus configurado en tu mezclador.
-4. Conecta Android y activa el micrófono en ambos extremos. Puedes habilitar también audio PC si los destinos elegidos no producen retorno directo.
+1. Con el controlador virtual ya instalado, pulsa **Actualizar dispositivos** y elige **Dispositivo existente**. OscumaAudio no incluye, descarga ni instala controladores de terceros.
+2. En **Entrada de micrófono**, selecciona por ejemplo **Micrófono (Steam Streaming Microphone)** o **CABLE Output (VB-Audio Virtual Cable)**. La lista comienza sin destino cuando no hay una selección guardada; no elige la primera entrada ni los altavoces predeterminados.
+3. En Discord, el juego u otra aplicación, selecciona **esa misma entrada**. Conserva la salida habitual de Windows en tus altavoces o auriculares para capturar el audio del PC.
+4. Si OscumaAudio reconoce una ruta disponible para esa entrada, conecta Android y activa el micrófono en ambos extremos. Puedes habilitar también audio PC si las rutas no producen retorno directo.
 
-| Ejemplo | Selección en OscumaAudio | Selección en Discord u otra aplicación |
+| Familia | Selección en OscumaAudio y en la otra aplicación | Entrega interna de voz |
 |---|---|---|
-| VB-CABLE | **CABLE Input** | **CABLE Output** |
-| Voicemeeter | **Voicemeeter Input** o **Voicemeeter Aux Input** | Salida del bus que reciba ese canal, por ejemplo **Voicemeeter Out B1/B2** |
+| Steam Streaming Microphone | **Micrófono (Steam Streaming Microphone)** | Extremo de reproducción de Steam Streaming Microphone; nunca Steam Streaming Speakers |
+| VB-CABLE | **CABLE Output (VB-Audio Virtual Cable)** | CABLE Input del mismo cable |
+| VB-CABLE A/B/C/D | **CABLE-A Output**, **CABLE-B Output**, etc. | CABLE-A Input, CABLE-B Input, etc., conservando la identidad de cada cable |
 
-En Voicemeeter hay que habilitar el bus correspondiente en el canal que recibe la voz y mantener el mezclador funcionando. Versiones anteriores pueden mostrar **VoiceMeeter Output** o **VoiceMeeter Aux Output**. Los nombres son ejemplos: pueden variar o ser renombrados. La [documentación de VB-CABLE](https://vb-audio.com/Cable/) y la [guía de entradas/salidas de Voicemeeter](https://voicemeeter.com/quick-tips-voicemeeter-virtual-inputs-and-outputs-windows-10-and-up/) explican el emparejamiento entre reproducción y grabación.
+Los nombres dependen del idioma y pueden haber sido renombrados. La lista conserva el nombre actual que proporciona Windows. El emparejamiento utiliza la identidad reconocida de la interfaz del controlador cuando está disponible y solo acepta una pareja inequívoca; no interpreta ni modifica la cadena del identificador de Windows para inventar otro endpoint.
 
-### Selección y compatibilidad
+### Entradas visibles y compatibilidad
 
-La lista muestra **todas las salidas activas**, sin exigir un fabricante o nombre concreto. Eso permite elegir dispositivos renombrados y otros cables compatibles con WASAPI. La lista comienza sin destino y no elige los altavoces predeterminados. El modo y el identificador se recuerdan; si el destino deja de estar disponible, no se sustituye por otra salida. El usuario debe revisar o seleccionar nuevamente su destino, y cada sesión nueva conserva el audio apagado.
+La lista incluye **todas las entradas de grabación activas**, también micrófonos físicos y dispositivos que todavía no tienen una ruta de inyección compatible. Aparecer en la lista no garantiza que Windows permita escribir audio en esa entrada. Si no se encuentra una ruta compatible, la interfaz explica el motivo e impide iniciar el canal de micrófono; el audio del PC puede seguir funcionando.
 
-Seleccionar un endpoint no comprueba que sea virtual ni descubre automáticamente qué entrada de grabación le corresponde. Si eliges altavoces físicos, la voz se reproducirá allí. Windows permite escribir mediante WASAPI a endpoints de reproducción y leer desde endpoints de captura; un micrófono que solo expone captura necesita otro mecanismo de alimentación. No se promete compatibilidad directa con todos los drivers de micrófono, incluido WO Mic, cuyo flujo documentado utiliza su propio cliente para entregar audio al dispositivo virtual.
+WASAPI permite leer un micrófono físico, pero no sustituir su señal con muestras recibidas por red: [Microsoft documenta el error al solicitar un cliente de reproducción sobre un endpoint de captura](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getservice). Un driver que solo expone captura, como una entrada virtual sin extremo escribible reconocido, necesita una integración específica. No se promete compatibilidad directa con cualquier controlador, incluido WO Mic.
 
-La captura del audio PC sigue siendo directa y no exige redirigir su salida predeterminada al cable. Para el modo simultáneo, conserva la salida habitual del PC y elige un cable separado para la voz. Si capturas el mismo destino al que se está entregando la voz, se exige la exclusión del propio proceso para no reenviarla al teléfono. El monitor opcional tampoco puede usar el mismo destino que el cable: la aplicación rechaza esa configuración para evitar dos copias superpuestas.
+Voicemeeter también aparece entre las entradas de grabación si está instalado, pero alpha.13 **no configura automáticamente sus rutas**. Sus tiras de entrada y buses B1/B2/B3 se conectan mediante el mezclador, por lo que compartir marca o interfaz no demuestra una pareja directa. Esa entrada permanece sin ruta disponible en esta revisión. La [guía de entradas/salidas de Voicemeeter](https://voicemeeter.com/quick-tips-voicemeeter-virtual-inputs-and-outputs-windows-10-and-up/) explica esa diferencia.
 
-La integración utiliza las API de Windows y requiere un dispositivo que pueda abrirse con el formato y el modo compartido usados por la app. Las pruebas de compatibilidad y de audio audible con drivers reales están pendientes; consulta [Pruebas y límites](testing.md).
+El modo y la entrada se recuerdan. Al actualizar desde una versión anterior, la selección del extremo de reproducción se migra a su entrada solo cuando existe una pareja única y reconocida. Una entrada guardada tiene prioridad sobre el identificador antiguo. Si falta cualquiera de los extremos, o la asociación resulta ambigua, no se sustituye por otra entrada ni por los altavoces del sistema. Revisa el estado y pulsa **Actualizar dispositivos** después de conectar o habilitar el dispositivo.
+
+### Audio simultáneo y monitor
+
+La captura del audio del PC sigue siendo directa y no exige redirigir su salida predeterminada al cable. Para el modo simultáneo, conserva la salida habitual del PC y elige una entrada virtual separada para la voz. Si capturas el extremo interno al que se entrega la voz, se exige la exclusión del propio proceso para no reenviarla al teléfono. El monitor opcional tampoco puede usar ese mismo extremo: la aplicación rechaza la configuración para evitar dos copias superpuestas.
+
+La integración requiere que el extremo interno pueda abrirse con el formato y el modo compartido usados por la app. La [documentación de VB-CABLE](https://vb-audio.com/Cable/) describe su recorrido entre ambos extremos; [Apollo Microphone documenta una implementación equivalente para Steam Streaming Microphone](https://github.com/logabell/apollo-microphone/blob/master/docs/configuration.md#mic_backend). Esta última es evidencia de ese proyecto, no una garantía de Valve ni una prueba física de OscumaAudio. Las pruebas de audio audible con controladores reales están pendientes; consulta [Pruebas y límites](testing.md).
 
 ## Entrada propia: estado de la implementación
 
@@ -50,7 +57,7 @@ Estos tamaños limitan memoria y acumulación; no son una promesa de latencia au
 
 La aplicación enumera interfaces KS de categoría audio y compara el identificador de hardware completo `ROOT\OSCUMAAUDIO_MICROPHONE`. Abre únicamente una ruta que vuelva a superar esa comprobación; después valida `GETINFO`. Los filtros de topología de la misma instancia no se aceptan si no responden el contrato.
 
-**Actualizar dispositivos** vuelve a enumerar las salidas y comprueba la entrada propia cuando no hay sesión activa. El inicio del servidor permanece bloqueado durante esa comprobación para que la sesión use un resultado completo.
+**Actualizar dispositivos** vuelve a enumerar las entradas y salidas por separado y comprueba la entrada propia cuando no hay sesión activa. El inicio del servidor permanece bloqueado durante esa comprobación para que la sesión use un resultado completo.
 
 GUID de propiedades: `f30d5e5b-0c8b-4fd0-a073-e8a4bed47d15`. ABI little endian, versión 1. Los tamaños y campos se definen en `windows/MicrophoneProtocol.cs` y `drivers/windows/src/OscumaMicProtocol.h`.
 
@@ -83,6 +90,8 @@ Los artefactos WDK sin firma se guardan por separado para desarrollo. No sirven 
 
 ## Referencias
 
+- [Microsoft: IAudioClient::GetService y error de tipo de endpoint](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getservice).
+- [Apollo Microphone: implementación del backend de Steam Streaming Microphone](https://github.com/logabell/apollo-microphone/blob/master/docs/configuration.md#mic_backend).
 - [Microsoft: WASAPI y distinción entre reproducción y captura](https://learn.microsoft.com/en-us/windows/win32/coreaudio/wasapi).
 - [VB-Audio: VB-CABLE](https://vb-audio.com/Cable/).
 - [VB-Audio: entradas y salidas virtuales de Voicemeeter](https://voicemeeter.com/quick-tips-voicemeeter-virtual-inputs-and-outputs-windows-10-and-up/).

@@ -37,7 +37,8 @@ internal static class RoutingTests
 
         var existing = desktopOnly with
         {
-            MicrophoneMode = MicrophoneDestinationMode.ExistingDevice, ExistingDeviceId = "custom-cable-input"
+            MicrophoneMode = MicrophoneDestinationMode.ExistingDevice, ExistingDeviceId = "custom-cable-input",
+            ExistingMicrophoneId = "custom-cable-output"
         };
         existing.ValidateFlags(3);
         Check.That(existing.HasExistingDevice && existing.HasMicrophoneDestination && existing.SupportsDuplex,
@@ -137,7 +138,7 @@ internal static class RoutingTests
             Check.That(markerRejected, "A UI/profile patch changed the local migration marker");
 
             var route = new AudioRoutingOptions(migrated.CaptureDeviceId, migrated.ExcludeOwnAudio, null, false, null,
-                MicrophoneDestinationMode.ExistingDevice, migrated.ExistingDeviceId);
+                MicrophoneDestinationMode.ExistingDevice, migrated.ExistingDeviceId, ExistingMicrophoneId: "migrated-capture");
             route.ValidateFlags(3);
             Check.That(!route.ExcludeOwnAudio && !route.CaptureApplication && route.CanShareDesktop,
                 "Migrated preferences still select process-wide capture");
@@ -150,13 +151,15 @@ internal static class RoutingTests
     private static void LiveRouteChanges()
     {
         var initial = new AudioRoutingOptions("headphones", false, null, false, null,
-            MicrophoneDestinationMode.ExistingDevice, "first-cable");
+            MicrophoneDestinationMode.ExistingDevice, "first-cable", ExistingMicrophoneId: "first-cable-capture");
         var nextMic = initial with { ExistingDeviceId = "second-cable", MonitorDeviceId = "separate-monitor" };
         var nextCapture = initial with { CaptureId = "other-headphones" };
         RoutingChangePolicy.Validate(initial, nextMic, Protocol.DesktopFlag, busy: false);
         RoutingChangePolicy.Validate(initial, nextCapture, Protocol.MicFlag, busy: false);
         Reject(() => RoutingChangePolicy.Validate(initial, nextMic, Protocol.MicFlag, false),
             "The enabled microphone was rerouted without local pause");
+        Reject(() => RoutingChangePolicy.Validate(initial, initial with { ExistingMicrophoneId = "another-capture" }, Protocol.MicFlag, false),
+            "The enabled microphone changed its visible capture destination without local pause");
         Reject(() => RoutingChangePolicy.Validate(initial, nextCapture, Protocol.DesktopFlag, false),
             "Enabled desktop capture changed its endpoint without local pause");
         var permissions = new DuplexState(); permissions.SetLocal(3); permissions.SetRemote(0);

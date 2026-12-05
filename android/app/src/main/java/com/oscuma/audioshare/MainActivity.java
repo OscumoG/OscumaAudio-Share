@@ -322,7 +322,7 @@ public final class MainActivity extends Activity implements AudioService.Listene
     }
 
     private JSONObject state() throws JSONException {
-        JSONObject state = new JSONObject().put("platform", "android").put("version", "0.1.0-alpha.12")
+        JSONObject state = new JSONObject().put("platform", "android").put("version", "0.1.0-alpha.13")
                 .put("status", service == null ? "Preparando servicio de audio…" : service.message()).put("notice", notice)
                 .put("running", service != null && service.isRunning()).put("connected", service != null && service.isConnected())
                 .put("localFlags", service == null ? 0 : service.localFlags()).put("activeFlags", service == null ? 0 : service.activeFlags());

@@ -13,6 +13,7 @@
   <ItemGroup>
     <Compile Include="../windows/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../windows/AudioRoutingOptions.cs" Link="AudioRoutingOptions.cs" />
+    <Compile Include="../windows/MicrophoneDestinations.cs" Link="MicrophoneDestinations.cs" />
     <Compile Include="../windows/RoutingChangePolicy.cs" Link="RoutingChangePolicy.cs" />
     <Compile Include="../windows/MicrophonePlayback.cs" Link="MicrophonePlayback.cs" />
     <Compile Include="../windows/AudioLevels.cs" Link="AudioLevels.cs" />

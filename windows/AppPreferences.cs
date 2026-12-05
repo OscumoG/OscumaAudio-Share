@@ -12,6 +12,7 @@ internal sealed record AppPreferences
     public string? MonitorDeviceId { get; init; }
     public MicrophoneDestinationMode MicrophoneMode { get; init; } = MicrophoneDestinationMode.Integrated;
     public string? ExistingDeviceId { get; init; }
+    public string? ExistingMicrophoneId { get; init; }
     // Endpoint loopback matches the selected Windows output. Process-wide
     // capture is an explicit advanced choice because it combines endpoints.
     public bool ExcludeOwnAudio { get; init; }
@@ -28,6 +29,7 @@ internal sealed record AppPreferences
             MonitorDeviceId = NormalizeId(MonitorDeviceId),
             MicrophoneMode = Enum.IsDefined(MicrophoneMode) ? MicrophoneMode : MicrophoneDestinationMode.Integrated,
             ExistingDeviceId = NormalizeId(ExistingDeviceId),
+            ExistingMicrophoneId = NormalizeId(ExistingMicrophoneId),
             DesktopPercent = DesktopPercent is >= 0 and <= 100 ? DesktopPercent : 100,
             MonitorPercent = MonitorPercent is >= 0 and <= 100 ? MonitorPercent : 100
         };

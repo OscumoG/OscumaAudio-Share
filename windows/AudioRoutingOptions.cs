@@ -9,13 +9,14 @@ internal sealed record AudioRoutingOptions(string? CaptureId, bool ExcludeOwnAud
     string? MicrophoneDevicePath, bool MonitorEnabled, string? MonitorDeviceId,
     MicrophoneDestinationMode MicrophoneMode = MicrophoneDestinationMode.Integrated,
     string? ExistingDeviceId = null,
-    int? CaptureProcessId = null, long? CaptureProcessStartTicks = null, bool CaptureApplication = false)
+    int? CaptureProcessId = null, long? CaptureProcessStartTicks = null, bool CaptureApplication = false,
+    string? ExistingMicrophoneId = null)
 {
     // An arbitrary render endpoint does not prove that a paired system input exists.
     public bool HasSystemMicrophone => MicrophoneMode == MicrophoneDestinationMode.Integrated &&
         !string.IsNullOrWhiteSpace(MicrophoneDevicePath);
     public bool HasExistingDevice => MicrophoneMode == MicrophoneDestinationMode.ExistingDevice &&
-        !string.IsNullOrWhiteSpace(ExistingDeviceId);
+        !string.IsNullOrWhiteSpace(ExistingMicrophoneId) && !string.IsNullOrWhiteSpace(ExistingDeviceId);
     public bool HasMicrophoneDestination => MicrophoneMode switch
     {
         MicrophoneDestinationMode.Integrated => HasSystemMicrophone ||
@@ -46,7 +47,7 @@ internal sealed record AudioRoutingOptions(string? CaptureId, bool ExcludeOwnAud
             throw new InvalidOperationException("Selecciona un modo de destino válido para el micrófono.");
         if (!HasMicrophoneDestination)
             throw new InvalidOperationException(MicrophoneMode == MicrophoneDestinationMode.ExistingDevice
-                ? "Selecciona el extremo de reproducción del cable o mezclador virtual existente. No se usará otra salida automáticamente."
+                ? "Selecciona una entrada de micrófono compatible para recibir la voz del teléfono. Comprueba el estado del dispositivo en Dispositivos."
                 : "El micrófono de OscumaAudio no está instalado. Puedes elegir un dispositivo existente o seguir escuchando el PC en el teléfono.");
         if (MonitorEnabled && string.IsNullOrWhiteSpace(MonitorDeviceId))
             throw new InvalidOperationException("Elige auriculares o altavoces para escuchar tu voz, o desactiva Escucharme en el PC.");

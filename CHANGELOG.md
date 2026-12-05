@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.1.0-alpha.13 · Destinos de micrófono en Windows
+
+- **Destino del micrófono** muestra únicamente entradas de grabación de Windows, con sus nombres reales. Altavoces y salidas digitales ya no se ofrecen como micrófonos.
+- La entrada elegida se conserva por separado de la ruta interna que recibe la voz. Steam Streaming Microphone y VB-CABLE base/A/B/C/D se enlazan cuando sus dos extremos están activos y la asociación es inequívoca; un micrófono físico o una entrada sin ruta compatible muestra el motivo y no habilita el envío de voz.
+- Las selecciones antiguas de Steam/VB-CABLE se recuperan como la entrada correspondiente. Una entrada guardada que falte nunca se reemplaza por otra; borrar la selección no vuelve a elegir su salida anterior.
+- Revalidación de la entrada y su pareja al abrir la entrega de audio, conservación de los bloqueos por canal y de las comprobaciones de retorno/monitor duplicado.
+- Regresiones del selector web y nativo: IDs de captura separados, nombres localizados o renombrados, cables independientes, destinos ausentes/ambiguos y perfiles. Android reconoce el nuevo campo de Windows al importar perfiles; el protocolo de audio sigue siendo compatible.
+- Se corrige la versión visible del panel Windows, que todavía mostraba alpha.11 en la compilación alpha.12.
+
 ## 0.1.0-alpha.12 · Windows y Android
 
 - Escáner Android propio para QR: pantalla vertical, área de lectura cuadrada que se adapta al espacio disponible, guía sin la línea del visor de barras y enfoque continuo con alternativa automática según la cámara. Se mantiene la gestión de permisos y liberación de cámara de JourneyApps.

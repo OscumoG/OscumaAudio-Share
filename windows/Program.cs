@@ -43,7 +43,7 @@ internal sealed partial class MainWindow : Form
     private readonly ComboBox monitorDevice = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
     private readonly ComboBox microphoneMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
     private readonly ComboBox existingDevice = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 590 };
-    private readonly Label existingDeviceHint = new() { AutoSize = true, MaximumSize = new Size(590, 0), Text = "Elige el extremo de reproducción de tu cable o mezclador. En Discord o el juego usa su extremo de grabación. Ejemplo: CABLE Input aquí → CABLE Output en la otra app." };
+    private readonly Label existingDeviceHint = new() { AutoSize = true, MaximumSize = new Size(590, 0), Text = "Selecciona la misma entrada de micrófono que usarás en Discord, el juego o tu aplicación de llamadas." };
     private readonly CheckBox excludeSelf = new() { Text = "Avanzado: todas las salidas, excepto OscumaAudio (puede mezclar rutas)", AutoSize = true };
     private readonly CheckBox monitor = new() { Text = "Escucharme en el PC (opcional)", AutoSize = true };
     private readonly CheckBox mic = new() { Text = "Usar el teléfono como micrófono de Windows", AutoSize = true };
@@ -76,18 +76,21 @@ internal sealed partial class MainWindow : Form
     private bool updating, probing, installing, closing, shutdownComplete, stopping, starting, preferencesDirty, initializing = true;
     private string? disconnectReason;
     private string? wantedExistingDeviceId;
+    private string? wantedExistingMicrophoneId;
+    private IReadOnlyList<MicrophoneDestination> microphoneDestinations = [];
     private long sessionGeneration;
 
     public MainWindow()
     {
         preferences = preferencesFile.Load(out string? preferenceProblem);
         wantedExistingDeviceId = preferences.ExistingDeviceId;
+        wantedExistingMicrophoneId = preferences.ExistingMicrophoneId;
         microphoneMode.Items.AddRange(["Entrada propia OscumaAudio", "Dispositivo existente (cable / mezclador virtual)"]);
         microphoneMode.SelectedIndex = (int)preferences.MicrophoneMode;
         port.Value = preferences.Port;
         connection = new ConnectionPanel(() => (int)port.Value);
         desktopLevel.Value = preferences.DesktopPercent; monitorLevel.Value = preferences.MonitorPercent;
-        Text = "OscumaAudio Share · v0.1.0-alpha.11";
+        Text = "OscumaAudio Share · v0.1.0-alpha.13";
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(790, 720);
         MinimumSize = new Size(520, 460);
@@ -108,7 +111,7 @@ internal sealed partial class MainWindow : Form
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var brand = InterfaceStyle.Stack();
         brand.Controls.Add(InterfaceStyle.Heading("OscumaAudio Share", 17));
-        brand.Controls.Add(InterfaceStyle.Note("Windows  ·  v0.1.0-alpha.11"));
+        brand.Controls.Add(InterfaceStyle.Note("Windows  ·  v0.1.0-alpha.13"));
         header.Controls.Add(brand, 0, 0);
         start.Anchor = AnchorStyles.Right;
         header.Controls.Add(start, 1, 0);
@@ -184,7 +187,7 @@ internal sealed partial class MainWindow : Form
         port.AccessibleName = "Puerto TCP";
         pairing.AccessibleName = "Código de emparejamiento";
         microphoneMode.AccessibleName = "Modo de destino del micrófono";
-        existingDevice.AccessibleName = "Dispositivo existente de destino de voz";
+        existingDevice.AccessibleName = "Entrada de micrófono";
         capture.AccessibleName = "Dispositivo de captura del PC";
         monitorDevice.AccessibleName = "Salida del monitor de voz";
         desktopLevel.AccessibleName = "Nivel enviado al teléfono";
@@ -207,6 +210,7 @@ internal sealed partial class MainWindow : Form
         existingDevice.SelectedIndexChanged += (_, _) =>
         {
             if (updating) return;
+            wantedExistingMicrophoneId = SelectedExistingMicrophone?.Id;
             wantedExistingDeviceId = SelectedExistingDeviceId;
             RoutingChanged();
         };
@@ -290,19 +294,20 @@ internal sealed partial class MainWindow : Form
         try
         {
             capture.Items.Clear(); monitorDevice.Items.Clear(); existingDevice.Items.Clear();
-            existingDevice.Items.Add(new Endpoint("Selecciona el dispositivo que recibirá la voz…", ""));
+            microphoneDestinations = [];
+            existingDevice.Items.Add(new MicrophoneDestination("", "Selecciona una entrada de micrófono…", null, ""));
             existingDevice.SelectedIndex = 0;
             using var devices = new MMDeviceEnumerator();
-            foreach (var device in devices.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            var outputs = WindowsAudioDevices.Enumerate(devices, DataFlow.Render);
+            foreach (var device in outputs)
             {
-                using (device)
-                {
-                    var endpoint = new Endpoint(device.FriendlyName, device.ID);
-                    capture.Items.Add(endpoint); monitorDevice.Items.Add(endpoint); existingDevice.Items.Add(endpoint);
-                    if (string.Equals(endpoint.Id, wantedExistingDeviceId, StringComparison.OrdinalIgnoreCase))
-                        existingDevice.SelectedIndex = existingDevice.Items.Count - 1;
-                }
+                var endpoint = new Endpoint(device.Name, device.Id);
+                capture.Items.Add(endpoint); monitorDevice.Items.Add(endpoint);
             }
+            microphoneDestinations = MicrophoneDestinations.Build(
+                WindowsAudioDevices.Enumerate(devices, DataFlow.Capture), outputs);
+            foreach (var input in microphoneDestinations) existingDevice.Items.Add(input);
+            RestoreExistingMicrophone(wantedExistingMicrophoneId, wantedExistingDeviceId);
             if (capture.Items.Count == 0) return;
             string? defaultId = null;
             try { using var def = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia); defaultId = def.ID; }
@@ -310,8 +315,21 @@ internal sealed partial class MainWindow : Form
             SelectEndpoint(capture, wantedCapture, defaultId);
             SelectEndpoint(monitorDevice, wantedMonitor, defaultId);
         }
-        catch (Exception e) { state.Text = "No se pudieron enumerar las salidas de audio: " + e.Message; }
+        catch (Exception e) { state.Text = "No se pudieron enumerar los dispositivos de audio: " + e.Message; }
         finally { updating = previousUpdating; }
+    }
+    private MicrophoneDestination? SelectedExistingMicrophone =>
+        existingDevice.SelectedItem is MicrophoneDestination { Id.Length: > 0 } input ? input : null;
+    private MicrophoneDestination? FindExistingMicrophone(string? id) =>
+        MicrophoneDestinations.ResolveSelection(microphoneDestinations, id, null);
+    private void RestoreExistingMicrophone(string? captureId, string? legacyRenderId)
+    {
+        captureId = string.IsNullOrWhiteSpace(captureId) ? null : captureId;
+        legacyRenderId = string.IsNullOrWhiteSpace(legacyRenderId) ? null : legacyRenderId;
+        var input = MicrophoneDestinations.ResolveSelection(microphoneDestinations, captureId, legacyRenderId);
+        wantedExistingMicrophoneId = input?.Id ?? captureId;
+        wantedExistingDeviceId = input == null ? legacyRenderId : input.RenderDeviceId;
+        existingDevice.SelectedIndex = input == null ? 0 : existingDevice.Items.IndexOf(input);
     }
     private static void SelectEndpoint(ComboBox selector, string? preferredId, string? defaultId)
     {
@@ -349,9 +367,8 @@ internal sealed partial class MainWindow : Form
             try
             {
                 microphoneMode.SelectedIndex = previous.MicrophoneMode == MicrophoneDestinationMode.ExistingDevice ? 1 : 0;
-                wantedExistingDeviceId = previous.ExistingDeviceId;
                 TrySelectEndpoint(capture, previous.CaptureId); TrySelectEndpoint(monitorDevice, previous.MonitorDeviceId);
-                TrySelectEndpoint(existingDevice, previous.ExistingDeviceId);
+                RestoreExistingMicrophone(previous.ExistingMicrophoneId, previous.ExistingDeviceId);
                 monitor.Checked = previous.MonitorEnabled; excludeSelf.Checked = previous.ExcludeOwnAudio;
                 if (studioInitialized) studio = studio with
                 { CaptureScope = previous.CaptureApplication ? "application" : previous.ExcludeOwnAudio ? "system" : "endpoint" };
@@ -385,6 +402,7 @@ internal sealed partial class MainWindow : Form
             MonitorDeviceId = (monitorDevice.SelectedItem as Endpoint)?.Id,
             MicrophoneMode = SelectedMicrophoneMode,
             ExistingDeviceId = wantedExistingDeviceId,
+            ExistingMicrophoneId = wantedExistingMicrophoneId,
             ExcludeOwnAudio = excludeSelf.Checked,
             DesktopPercent = levels.DesktopPercent, MonitorPercent = levels.MonitorPercent
         };
@@ -399,7 +417,7 @@ internal sealed partial class MainWindow : Form
     }
     private MicrophoneDestinationMode SelectedMicrophoneMode => microphoneMode.SelectedIndex == 1
         ? MicrophoneDestinationMode.ExistingDevice : MicrophoneDestinationMode.Integrated;
-    private string? SelectedExistingDeviceId => existingDevice.SelectedItem is Endpoint { Id.Length: > 0 } endpoint ? endpoint.Id : null;
+    private string? SelectedExistingDeviceId => SelectedExistingMicrophone?.RenderDeviceId;
     private AudioRoutingOptions Routing => Volatile.Read(ref sessionRouting) ?? ConfiguredRouting;
     private AudioRoutingOptions ConfiguredRouting => new(
         (capture.SelectedItem as Endpoint)?.Id, excludeSelf.Checked,
@@ -407,7 +425,7 @@ internal sealed partial class MainWindow : Form
         monitor.Checked, (monitorDevice.SelectedItem as Endpoint)?.Id,
         SelectedMicrophoneMode, SelectedExistingDeviceId,
         selectedApplication?.ProcessId, selectedApplication?.StartTicks,
-        studioInitialized && studio.CaptureScope == "application");
+        studioInitialized && studio.CaptureScope == "application", SelectedExistingMicrophone?.Id);
     private int Flags => (mic.Checked ? 1 : 0) | (send.Checked ? 2 : 0);
     private int RoutingLocalFlags => session?.State.Local ?? 0;
     private bool RoutesBusy => starting || stopping || probing || installing || connection.IsBusy || closing;
@@ -443,11 +461,15 @@ internal sealed partial class MainWindow : Form
         if (existing)
         {
             microphoneStatus.Text = routing.HasExistingDevice
-                ? "Destino seleccionado: " + (existingDevice.SelectedItem as Endpoint)?.Name + ". La conexión no activa el envío de voz."
-                : wantedExistingDeviceId != null
-                ? "El dispositivo guardado no está disponible. Conéctalo y pulsa Actualizar dispositivos, o selecciona otro."
-                : "Selecciona el dispositivo existente que recibirá la voz. La lista incluye todas las salidas activas; elegir unos altavoces solo reproducirá la voz por ellos.";
-            route.Text = "La voz se envía al dispositivo existente seleccionado. Para usarla como micrófono, configura la entrada de grabación correspondiente en la otra app. El audio del PC se captura directamente.";
+                ? "Entrada seleccionada: " + SelectedExistingMicrophone?.Name + ". Elige esta misma entrada en tu otra aplicación."
+                : SelectedExistingMicrophone != null
+                ? SelectedExistingMicrophone.Hint
+                : wantedExistingMicrophoneId != null || wantedExistingDeviceId != null
+                ? "El micrófono guardado no está disponible o no tiene una ruta compatible. Conéctalo y pulsa Actualizar dispositivos, o selecciona otra entrada."
+                : "Selecciona una entrada de micrófono. La lista muestra únicamente dispositivos de grabación de Windows.";
+            route.Text = routing.HasExistingDevice
+                ? "La voz del teléfono se entrega a la entrada de micrófono seleccionada. El audio del PC se captura directamente."
+                : microphoneStatus.Text;
             if (monitor.Checked) route.Text += "\nEscucharme en el PC usa otro destino; su volumen no cambia la voz enviada al cable o mezclador.";
         }
         else

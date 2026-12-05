@@ -1,4 +1,4 @@
-# Local interface contract (alpha.9)
+# Local interface contract (alpha.13)
 
 The same `ui/index.html`, stylesheet and JavaScript are packaged inside Windows
 and Android. They are served only from `https://oscuma.local/`; the interface has
@@ -45,7 +45,7 @@ Settings use these flat keys where supported:
 | Windows levels | `desktopPercent` (0–100), `monitorPercent` (0–100) |
 | Android levels | `microphonePercent` (0–200), `playbackPercent` (0–100), `bufferScale` (1–10), `loudnessGainMb` (0–3000), `adaptiveBuffer` |
 | Android hardware | `inputDeviceId`, `outputDeviceId`, `microphoneSource`, `echoCancellation`, `noiseSuppression`, `hardwareAgc` |
-| Windows routes | `captureDeviceId`, `monitorDeviceId`, `microphoneMode` (`integrated`, `existing`), `existingDeviceId`, `excludeOwnAudio`, `monitorEnabled` (session-only) |
+| Windows routes | `captureDeviceId`, `monitorDeviceId`, `microphoneMode` (`integrated`, `existing`), `existingMicrophoneId` (capture selection), `existingDeviceId` (internal/legacy render ID), `excludeOwnAudio`, `monitorEnabled` (session-only) |
 | Connection | `port`, `host`, `connectionMode` (`lan`, `wifiDirect`, `usb`) |
 | Convenience | `minimizeToTray`, `startWithWindows`, `shortcutsEnabled`, `pushToTalk`, `idleTimeoutMinutes` (0 disables) |
 
@@ -81,6 +81,27 @@ connects or grants audio consent.
 
 Device lists contain `{id,name}`. Common keys: `capture`, `monitor`, `microphone`,
 `input`, `output`. Native host capabilities indicate which controls are available.
+On Windows, `devices.capture` contains render endpoints for desktop loopback and
+`devices.monitor` contains render endpoints for optional local playback.
+**`devices.microphone` contains only active capture endpoints**, with their actual
+Windows recording names. The microphone selector writes `existingMicrophoneId`;
+it never offers a render endpoint or sends a guessed render ID.
+
+The native host resolves the selected capture to its internal render destination
+for supported Steam Streaming Microphone and VB-CABLE base/A/B/C/D pairs.
+`existingDeviceId` remains a separate internal/legacy value for playback and for
+migrating older preferences. A legacy render selection migrates only when one
+unambiguous supported capture is present. A saved capture selection takes
+priority; a missing endpoint never causes a default-speaker fallback. Profile
+and appearance edits must not reinterpret an absent capture as a new selection.
+
+Physical microphones, capture-only drivers, Voicemeeter buses without a supported
+routing integration, and ambiguous pairs remain visible as recording inputs;
+the host reports their unavailable route through `microphoneStatus` and disables
+microphone start. Visibility is not an injection capability claim. Windows
+`canChangeMicRoute` and `canChangeCaptureRoute` independently lock selectors for
+each active direction. A paused microphone can change destination while desktop
+audio continues; clearing the selection also clears the displayed value.
 
 Statistics use explicit units and measured semantics. Preferred names:
 `micPeakDbfs`, `micRmsDbfs`, `desktopPeakDbfs`, `desktopRmsDbfs`, `txBytes`,

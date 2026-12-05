@@ -80,11 +80,10 @@ internal sealed partial class MainWindow
             port.Value = studio.Port;
             desktopLevel.Value = studio.DesktopPercent; monitorLevel.Value = studio.MonitorPercent;
             microphoneMode.SelectedIndex = studio.MicrophoneMode == "existing" ? 1 : 0;
-            wantedExistingDeviceId = studio.ExistingDeviceId;
             excludeSelf.Checked = studio.CaptureScope != "endpoint" && ProcessLoopbackCapture.IsSupported;
             if (studio.CaptureDeviceId != null) TrySelectEndpoint(capture, studio.CaptureDeviceId);
             if (studio.MonitorDeviceId != null) TrySelectEndpoint(monitorDevice, studio.MonitorDeviceId);
-            TrySelectEndpoint(existingDevice, studio.ExistingDeviceId);
+            RestoreExistingMicrophone(studio.ExistingMicrophoneId, studio.ExistingDeviceId);
         }
         finally { updating = previous; }
         LevelsChanged(); UpdateRouting(); initializing = previousInitializing;
@@ -265,7 +264,8 @@ internal sealed partial class MainWindow
         CaptureScope = studio.CaptureScope == "application" ? "application" : excludeSelf.Checked ? "system" : "endpoint",
         MonitorDeviceId = (monitorDevice.SelectedItem as Endpoint)?.Id,
         MicrophoneMode = SelectedMicrophoneMode == MicrophoneDestinationMode.ExistingDevice ? "existing" : "integrated",
-        ExistingDeviceId = wantedExistingDeviceId, ExcludeOwnAudio = excludeSelf.Checked,
+        ExistingDeviceId = wantedExistingDeviceId, ExistingMicrophoneId = wantedExistingMicrophoneId,
+        ExcludeOwnAudio = excludeSelf.Checked,
         ConnectionMode = connection.ModeId,
         StartWithWindows = WindowsStartup.IsEnabled
     };
@@ -275,21 +275,23 @@ internal sealed partial class MainWindow
         if (!webReady || web?.CoreWebView2 == null || closing || studioDisposed) return;
         var selected = CurrentStudio();
         var settings = JsonSerializer.SerializeToNode(selected, StudioPreferences.Json)!.AsObject();
-        settings.Remove("schemaVersion"); settings.Remove("captureRouteRevision"); settings["monitorEnabled"] = monitor.Checked;
+        settings.Remove("schemaVersion"); settings.Remove("captureRouteRevision"); settings.Remove("existingDeviceId");
+        settings["monitorEnabled"] = monitor.Checked;
         settings["captureProcessId"] = selectedApplication?.Id ?? "";
         var payload = new
         {
             type = "state",
             state = new
             {
-                platform = "windows", version = "0.1.0-alpha.11", status = state.Text,
+                platform = "windows", version = "0.1.0-alpha.13", status = state.Text,
                 running = session != null || starting, connected = session?.IsConnected ?? false,
                 localFlags = Flags, activeFlags = session?.State.Effective ?? 0,
                 pairCode = session?.EnhancedPairCode ?? "", legacyPairCode = session?.PairCode ?? "",
                 pairing = new { remembered = rememberedStored, resumeOnOpen = rememberedSession?.ResumeOnOpen ?? false,
                     savedFlags = rememberedSession?.SavedFlags ?? 0 },
                 settings, connection = connection.WebSnapshot,
-                devices = new { capture = EndpointList(capture), monitor = EndpointList(monitorDevice), microphone = EndpointList(existingDevice),
+                devices = new { capture = EndpointList(capture), monitor = EndpointList(monitorDevice),
+                    microphone = microphoneDestinations.Select(x => new { id = x.Id, name = x.Name }).ToArray(),
                     applications = applications.Select(x => new { id = x.Id, name = x.Name }).ToArray() },
                 stats = session?.Statistics,
                 activeQuality = session?.ActiveDesktopQuality,
@@ -470,6 +472,10 @@ internal sealed partial class MainWindow
         // Monitor enablement remains session-only and is deliberately absent in profile files.
         if (patch.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Se esperaba un objeto de ajustes.");
         var edited = JsonNode.Parse(patch.GetRawText())!.AsObject();
+        if (edited.ContainsKey("existingDeviceId"))
+            throw new InvalidDataException("Selecciona una entrada de micrófono; su ruta de audio se resuelve automáticamente.");
+        // A cleared capture selection must not migrate back from its old render ID.
+        if (edited.ContainsKey("existingMicrophoneId")) edited["existingDeviceId"] = null;
         bool? monitorValue = null;
         if (edited.Remove("monitorEnabled", out var value)) monitorValue = value?.GetValue<bool>() ?? false;
         CaptureApplication? nextApplication = selectedApplication;
@@ -502,6 +508,9 @@ internal sealed partial class MainWindow
     {
         next = next with { ExcludeOwnAudio = next.CaptureScope != "endpoint" };
         next.Validate();
+        var input = MicrophoneDestinations.ResolveSelection(microphoneDestinations,
+            next.ExistingMicrophoneId, next.ExistingDeviceId);
+        if (input != null) next = next with { ExistingMicrophoneId = input.Id, ExistingDeviceId = input.RenderDeviceId };
         var previous = CurrentStudio();
         bool connectionChanged = next.Port != previous.Port || next.ConnectionMode != previous.ConnectionMode;
         if (connectionChanged && !CanChangeRoutes)
@@ -510,7 +519,9 @@ internal sealed partial class MainWindow
             throw new InvalidOperationException("Esta versión de Windows no admite excluir el audio de la propia aplicación.");
         ValidateEndpointChange(capture, previous.CaptureDeviceId, next.CaptureDeviceId);
         ValidateEndpointChange(monitorDevice, previous.MonitorDeviceId, next.MonitorDeviceId);
-        ValidateEndpointChange(existingDevice, previous.ExistingDeviceId, next.ExistingDeviceId);
+        if (!string.Equals(previous.ExistingMicrophoneId, next.ExistingMicrophoneId, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrEmpty(next.ExistingMicrophoneId) && input == null)
+            throw new InvalidDataException("La entrada de micrófono del perfil no está disponible. Actualiza los dispositivos y selecciona una entrada.");
         var nextRouting = StudioRouting(next, nextApplication, nextMonitor);
         var previousRouting = Routing;
         bool routesChanged = RoutingChangePolicy.CaptureChanged(previousRouting, nextRouting) ||
@@ -533,10 +544,9 @@ internal sealed partial class MainWindow
             port.Value = next.Port;
             desktopLevel.Value = next.DesktopPercent; monitorLevel.Value = next.MonitorPercent;
             microphoneMode.SelectedIndex = next.MicrophoneMode == "existing" ? 1 : 0;
-            wantedExistingDeviceId = next.ExistingDeviceId;
             excludeSelf.Checked = next.CaptureScope != "endpoint";
             TrySelectEndpoint(capture, next.CaptureDeviceId); TrySelectEndpoint(monitorDevice, next.MonitorDeviceId);
-            TrySelectEndpoint(existingDevice, next.ExistingDeviceId);
+            RestoreExistingMicrophone(next.ExistingMicrophoneId, next.ExistingDeviceId);
             selectedApplication = nextApplication; monitor.Checked = nextMonitor;
             if (session != null) Volatile.Write(ref sessionRouting, nextRouting);
         }
@@ -559,8 +569,8 @@ internal sealed partial class MainWindow
             microphone.Compatible ? microphone.DevicePath : null, listen,
             AvailableEndpoint(monitorDevice, selected.MonitorDeviceId),
             selected.MicrophoneMode == "existing" ? MicrophoneDestinationMode.ExistingDevice : MicrophoneDestinationMode.Integrated,
-            AvailableEndpoint(existingDevice, selected.ExistingDeviceId), application?.ProcessId, application?.StartTicks,
-            selected.CaptureScope == "application");
+            FindExistingMicrophone(selected.ExistingMicrophoneId)?.RenderDeviceId, application?.ProcessId, application?.StartTicks,
+            selected.CaptureScope == "application", FindExistingMicrophone(selected.ExistingMicrophoneId)?.Id);
 
     private static string? AvailableEndpoint(ComboBox selector, string? requested)
         => string.IsNullOrEmpty(requested) ? null : selector.Items.OfType<Endpoint>()

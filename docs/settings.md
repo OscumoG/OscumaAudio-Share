@@ -1,4 +1,4 @@
-# Ajustes e interfaz — alpha.12
+# Ajustes e interfaz — alpha.13
 
 La interfaz HTML/CSS/JavaScript se empaqueta dentro del EXE y el APK. Windows la
 muestra con WebView2 y Android con su WebView. El motor de audio sigue siendo
@@ -45,6 +45,26 @@ pausado, o cambiar la captura con el audio del PC pausado; la otra dirección
 puede seguir activa. Cambiar puerto o tipo de conexión requiere detener el servidor.
 La aplicación comunica el requisito y conserva el ajuste anterior si el cambio
 no es válido.
+
+## Entrada de micrófono en Windows
+
+En **Dispositivos → Destino del micrófono → Dispositivo existente**, el selector
+**Entrada de micrófono** muestra solamente entradas de grabación activas, con los
+nombres reales de Windows. Elige la misma entrada que usarás en Discord, en el
+juego o en la aplicación de llamadas. Por ejemplo, **Micrófono (Steam Streaming
+Microphone)** o **CABLE Output (VB-Audio Virtual Cable)**.
+
+La aplicación resuelve internamente cómo entregar audio a Steam Streaming
+Microphone o VB-CABLE base/A/B/C/D. No necesitas elegir una salida en esa sección.
+Los micrófonos físicos, los drivers que solo exponen captura y los buses de
+Voicemeeter también pueden aparecer, pero esta revisión no tiene una ruta de
+inyección automática para ellos: muestra la explicación y mantiene el canal de
+micrófono deshabilitado. La lista no sustituye un destino ausente por otro.
+
+Al actualizar, una selección antigua se conserva como entrada únicamente si se
+encuentra una pareja reconocida y única. La captura del audio del PC y
+**Escúchate en el PC** conservan sus selectores de salidas independientes.
+[Destinos, migración y compatibilidad](microphone.md).
 
 ## Calidad y sonido
 

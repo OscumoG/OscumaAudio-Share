@@ -34,6 +34,7 @@ internal sealed class WindowsAudioBackend(Func<AudioRoutingOptions> routing, Aud
     public IAudioPlayback CreatePlayback(Action<Exception> onError)
     {
         var selected = routes.Snapshot(Protocol.MicFlag);
+        WindowsAudioDevices.ValidateMicrophone(selected);
         var output = MicrophonePlayback.Open(selected, levels, IntegratedMicrophone.OpenSink,
             id => new DevicePlayback(id, onError));
         return recording == null ? output : new RecordedPlayback(output, recording);

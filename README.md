@@ -1,6 +1,8 @@
 # OscumaAudio Share
 
-**Windows y Android v0.1.0-alpha.12 · interfaz web local · PCM/Opus · audio en ambas direcciones**
+**Windows y Android v0.1.0-alpha.13 · interfaz web local · PCM/Opus · audio en ambas direcciones**
+
+**Alpha.13:** el destino del micrófono muestra únicamente entradas de grabación, con los mismos nombres que Windows y tus aplicaciones. Resuelve internamente Steam Streaming Microphone y VB-CABLE base/A/B/C/D; migra el destino anterior cuando encuentra una pareja única. Las entradas sin ruta de inyección reconocida muestran una explicación y mantienen ese canal deshabilitado. [Destinos y compatibilidad](docs/microphone.md) · [Pruebas y límites](docs/testing.md).
 
 **Alpha.12:** escáner Android específico para QR, con pantalla vertical, encuadre cuadrado adaptable y enfoque continuo con alternativa automática. Windows muestra un QR más grande, con margen blanco incluido en la imagen y módulos nítidos. La verificación cruza imágenes reales del panel con el decodificador ZXing y el parser de emparejamiento de Android. [Cómo escanear](docs/connections.md#escanear-el-qr-del-pc) · [Pruebas y límites](docs/testing.md).
 
@@ -13,7 +15,7 @@ Una interfaz **HTML, CSS y JavaScript compartida**, empaquetada dentro de las do
 Vista de los archivos reales del panel, renderizados en un navegador de pruebas
 sin una sesión de audio. [Vista para teléfono](docs/images/alpha9-panel-android.png).
 
-Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, puedes elegir un **cable o mezclador virtual ya instalado**. El proyecto también conserva su entrada propia **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
+Escucha el audio del PC en el teléfono mediante captura directa de Windows. Para enviar la voz del teléfono a Discord, juegos y otras aplicaciones, puedes elegir una **entrada virtual compatible ya instalada**. El proyecto también conserva su entrada propia **OscumaAudio Microphone**. Los dos recorridos tienen interruptores independientes y pueden funcionar simultáneamente; conectar no activa la captura.
 
 **Estado de esta alpha:** incorpora código de [Audio Share, de mkckr0](https://github.com/mkckr0/audio-share), fijado en v0.3.4 y adaptado a C# y Java. La captura del dispositivo Windows usa su ciclo WASAPI y negociación de formato; Android incorpora su reproductor con búfer y realce configurables. Se conservan los avisos de autoría y Apache 2.0. [Qué código se reutilizó y cómo se conecta](docs/audio-share-integration.md).
 
@@ -26,11 +28,11 @@ Conserva Wi-Fi Direct nativo y preparación de USB mediante ADB desde la interfa
 | Dirección | Implementación | Dispositivos virtuales |
 |---|---|---|
 | PC → teléfono | WASAPI loopback sobre la salida habitual; reproducción con AudioTrack en Android | No necesita salida virtual ni instalar el controlador del micrófono |
-| Teléfono → aplicaciones Windows, dispositivo existente | AudioRecord → TLS → WASAPI → extremo de reproducción del cable o mezclador → extremo de grabación elegido en la otra app | Cable o mezclador virtual instalado por el usuario; no requiere el controlador propio |
+| Teléfono → aplicaciones Windows, dispositivo existente | AudioRecord → TLS → WASAPI → extremo interno resuelto → entrada de grabación seleccionada en ambas aplicaciones | Steam Streaming Microphone o VB-CABLE con ambos extremos disponibles; no requiere el controlador propio |
 | Teléfono → aplicaciones Windows, entrada propia | AudioRecord → TLS → puente KS → OscumaAudio Microphone | Una entrada virtual propia; requiere su controlador firmado |
 | Escuchar tu voz en el PC | Monitor opcional a auriculares/altavoces | No crea una entrada de micrófono; está apagado por defecto |
 
-El modo existente utiliza el extremo de reproducción del cable únicamente para entregar la voz. El audio PC → teléfono sigue capturándose directamente y no necesita una salida virtual. La ruta de entrada propia usa KS sin pasar por reproducción; con su controlador instalado y el monitor apagado, no exige dos salidas físicas para el modo simultáneo.
+El selector del modo existente muestra la entrada de grabación. El motor utiliza su extremo interno de reproducción reconocido para entregar la voz. El audio PC → teléfono sigue capturándose directamente y no necesita una salida virtual. La ruta de entrada propia usa KS sin pasar por reproducción; con su controlador instalado y el monitor apagado, no exige dos salidas físicas para el modo simultáneo.
 
 ## Qué incluye
 
@@ -44,7 +46,7 @@ El modo existente utiliza el extremo de reproducción del cable únicamente para
 - Estadísticas reales de pico/RMS, RTT, variación de llegada, tráfico y colas. No se presentan como latencia audible ni pérdida de paquetes.
 - La X de Windows cierra a la bandeja por defecto; **Salir y desconectar** termina el proceso. Android puede continuar sin ventana, con controles en su notificación. Inicio con Windows, atajos y mantener para hablar opcionales.
 - Aplicación Windows x64 en C#/.NET 8, con objetivo Windows 10 2004 (build 19041) o posterior, y APK Android nativo desde Android 8.0 (API 26).
-- Destino de voz seleccionable: **Entrada propia OscumaAudio** o **Dispositivo existente (cable / mezclador virtual)**. Este último muestra todas las salidas activas, sin depender de una marca o un nombre concreto.
+- Destino de voz seleccionable: **Entrada propia OscumaAudio** o **Dispositivo existente**. Este último muestra todas las entradas de grabación activas, con ruta automática para Steam Streaming Microphone y VB-CABLE base/A/B/C/D. Las demás entradas indican si necesitan una integración todavía no disponible.
 - Selector de red local/USB compartido, Wi-Fi Direct o USB mediante ADB. Preparar el enlace conserva el audio apagado.
 - Controles independientes de micrófono y audio PC, **Activar ambos** y **Pausar todo**.
 - Niveles ajustables durante la sesión, restablecimiento al 100 % y preferencias locales para la siguiente apertura.
@@ -69,12 +71,12 @@ Para conectar sin una red compartida o mediante cable, sigue la [guía de conexi
 
 ### Usar un micrófono virtual existente
 
-1. Con tu cable o mezclador virtual ya instalado, pulsa **Actualizar dispositivos** en Windows y elige **Dispositivo existente (cable / mezclador virtual)**.
-2. Selecciona el extremo de **reproducción** al que se enviará la voz. Con VB-CABLE, es **CABLE Input**. La lista empieza sin destino elegido; no se seleccionan automáticamente los altavoces predeterminados.
-3. En Discord, el juego u otra aplicación, selecciona el extremo de **grabación** del mismo cable. Con VB-CABLE, es **CABLE Output**. Mantén la salida habitual de Windows en tus altavoces o auriculares para capturar el audio PC.
+1. Con tu controlador virtual ya instalado, pulsa **Actualizar dispositivos** en Windows y elige **Dispositivo existente**.
+2. En **Entrada de micrófono**, elige **Micrófono (Steam Streaming Microphone)** o **CABLE Output (VB-Audio Virtual Cable)**, por ejemplo. La lista contiene únicamente entradas de grabación y empieza sin destino cuando no hay una selección guardada.
+3. En Discord, el juego u otra aplicación, selecciona **la misma entrada**. OscumaAudio resuelve por separado su extremo interno de entrega; mantén la salida habitual de Windows en tus altavoces o auriculares para capturar el audio PC.
 4. Conecta Android, activa el micrófono en ambos extremos y autorízalo en el teléfono. Para escuchar también el PC, pulsa **Activar ambos** en las dos aplicaciones.
 
-El dispositivo se elige explícitamente. Si deja de estar disponible, revisa o vuelve a seleccionar el destino; la app no envía la voz a otra salida por su cuenta. Elegir unos altavoces físicos solo reproduce la voz: no los convierte en una entrada de micrófono. Un dispositivo que únicamente expone captura necesita una integración específica; no se promete inyección directa en cualquier driver, incluido WO Mic. [Guía de destinos y ejemplo de Voicemeeter](docs/microphone.md).
+La selección antigua se migra solo si identifica una pareja inequívoca. Si falta la entrada o su extremo interno, la app informa del problema y no cambia de destino por su cuenta. Los micrófonos físicos, los drivers que solo exponen captura y los buses de Voicemeeter pueden aparecer en la lista, pero esta versión no dispone de una ruta automática para alimentarlos y no permite iniciar el micrófono con ellos. [Guía de destinos y compatibilidad](docs/microphone.md).
 
 ### Usar la entrada propia
 
@@ -110,7 +112,7 @@ Windows y Android recuerdan dispositivos, niveles y preferencias, además del em
 
 ### Monitorización y eco
 
-El micrófono propio no reproduce tu voz en los altavoces del PC. El modo existente sí escribe al destino elegido. Para ambas direcciones, ese destino y el monitor opcional deben ser distintos del dispositivo capturado, salvo que se use la exclusión de OscumaAudio. La interfaz bloquea las combinaciones que recapturarían directamente la voz. El monitor tampoco puede apuntar al mismo destino que el cable, porque entregaría dos copias de la voz.
+El micrófono propio no reproduce tu voz en los altavoces del PC. El modo existente escribe al extremo interno correspondiente a la entrada elegida. Para ambas direcciones, ese destino y el monitor opcional deben ser distintos del dispositivo capturado, salvo que se use la exclusión de OscumaAudio. La interfaz bloquea las combinaciones que recapturarían directamente la voz. El monitor tampoco puede apuntar al mismo destino que el cable, porque entregaría dos copias de la voz.
 
 La exclusión de proceso requiere Windows build 20348 o posterior (habitual en Windows 11); captura todas las salidas y excluye OscumaAudio y sus procesos hijos. Windows 10 de escritorio 19045 utiliza la captura del dispositivo seleccionado. Ninguno de los dos modos crea una salida virtual.
 
@@ -130,11 +132,11 @@ La [guía de conexiones](docs/connections.md) explica los permisos, el cierre de
 
 ## Instalar la aplicación Windows
 
-Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.12.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado. El panel web requiere Microsoft Edge WebView2 Runtime; si falta, se abre la interfaz nativa básica con una explicación. El runtime WebView2 no está incluido en este instalador.
+Ejecuta **OscumaAudioShare-Setup-x64-v0.1.0-alpha.13.exe**. El asistente está en español, instala la aplicación para tu usuario y crea un acceso en Inicio; el acceso de escritorio es opcional. Por defecto utiliza `%LOCALAPPDATA%\Programs\OscumaAudioShare`. Incluye el runtime de .NET y no necesita instalarlo por separado. El panel web requiere Microsoft Edge WebView2 Runtime; si falta, se abre la interfaz nativa básica con una explicación. El runtime WebView2 no está incluido en este instalador.
 
 Puedes desinstalarla desde las aplicaciones instaladas de Windows o con `Uninstall.exe` dentro de su carpeta. Se conservan tus preferencias y los archivos adicionales que hayas colocado allí. Para reinstalar, cierra primero OscumaAudio y utiliza la misma ubicación; para una instalación nueva, elige una carpeta vacía llamada `OscumaAudioShare`.
 
-Es un instalador de desarrollo **sin firma digital de distribución**. No incluye ni instala controladores de micrófono, ADB o cables virtuales. La opción **Dispositivo existente** utiliza el cable o mezclador que ya tengas instalado. Un APK anterior conserva la compatibilidad de transporte mediante el código PCM compatible; Opus y el panel nuevo requieren alpha.9 en ambos dispositivos. También se conserva la distribución portátil ZIP.
+Es un instalador de desarrollo **sin firma digital de distribución**. No incluye ni instala controladores de micrófono, ADB o cables virtuales. La opción **Dispositivo existente** utiliza una entrada virtual compatible que ya tengas instalada. Un APK anterior conserva la compatibilidad de transporte mediante el código PCM compatible; Opus y el panel nuevo requieren alpha.9 en ambos dispositivos. También se conserva la distribución portátil ZIP.
 
 La [guía del instalador](installer/windows/README.md) explica su compilación y las comprobaciones en Windows.
 
@@ -163,7 +165,7 @@ gradle -p android :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-
 python scripts/check-android-qr-apk.py android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.12** (versionCode 12). Incluye el panel local en `assets/ui/` y las licencias en `assets/licenses/`. Usa firma de depuración; no es una distribución para tiendas. Los entornos de desarrollo y los trabajos de CI pueden utilizar certificados distintos: Android solo permite actualizar una instalación con una firma compatible. Si rechaza el APK por ese motivo, exporta los ajustes disponibles antes de desinstalar la versión anterior. `targetSdk` es 34 y `compileSdk` es 35.
+APK de desarrollo: `android/app/build/outputs/apk/debug/app-debug.apk`, versión **alpha.13** (versionCode 13). Incluye el panel local en `assets/ui/` y las licencias en `assets/licenses/`. Usa firma de depuración; no es una distribución para tiendas. Los entornos de desarrollo y los trabajos de CI pueden utilizar certificados distintos: Android solo permite actualizar una instalación con una firma compatible. Si rechaza el APK por ese motivo, exporta los ajustes disponibles antes de desinstalar la versión anterior. `targetSdk` es 34 y `compileSdk` es 35.
 
 ### Pruebas y CI
 

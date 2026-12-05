@@ -14,6 +14,7 @@ internal static class RoutingChangePolicy
 
     public static bool MicrophoneChanged(AudioRoutingOptions previous, AudioRoutingOptions next)
         => previous.MicrophoneMode != next.MicrophoneMode || previous.ExistingDeviceId != next.ExistingDeviceId ||
+           previous.ExistingMicrophoneId != next.ExistingMicrophoneId ||
            previous.MicrophoneDevicePath != next.MicrophoneDevicePath || previous.MonitorEnabled != next.MonitorEnabled ||
            previous.MonitorDeviceId != next.MonitorDeviceId;
 

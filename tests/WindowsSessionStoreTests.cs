@@ -37,7 +37,7 @@ internal static class WindowsSessionStoreTests
             MonitorEnabled = true, MonitorDeviceId = "headphones" };
         Check.That(SessionResumePolicy.AllowedFlags(3, existing, false) == Protocol.DesktopFlag,
             "A missing explicit virtual device silently resumed into the monitor or integrated microphone");
-        var feedback = existing with { ExistingDeviceId = "speakers", MonitorEnabled = false };
+        var feedback = existing with { ExistingDeviceId = "speakers", ExistingMicrophoneId = "paired-capture", MonitorEnabled = false };
         Check.That(SessionResumePolicy.AllowedFlags(3, feedback, false) == Protocol.DesktopFlag &&
             SessionResumePolicy.AllowedFlags(Protocol.MicFlag, feedback, false) == Protocol.MicFlag,
             "Restoring both directions bypassed feedback validation or disabled an independent safe microphone");

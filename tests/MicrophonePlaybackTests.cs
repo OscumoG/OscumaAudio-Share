@@ -7,7 +7,7 @@ internal static class MicrophonePlaybackTests
     {
         var levels = new AudioLevels { DesktopPercent = 7, MonitorPercent = 0 };
         var route = new AudioRoutingOptions("speakers", false, "integrated-but-not-selected", true, "headphones",
-            MicrophoneDestinationMode.ExistingDevice, "vendor-independent-render-id");
+            MicrophoneDestinationMode.ExistingDevice, "vendor-independent-render-id", ExistingMicrophoneId: "paired-capture-id");
         var cable = new Sink();
         var monitor = new Sink();
         var opened = new List<string>();
@@ -46,6 +46,8 @@ internal static class MicrophonePlaybackTests
         IAudioPlayback Unexpected(string _) { attempts++; throw new Exception("Invalid route opened hardware"); }
         Reject<InvalidOperationException>(() => MicrophonePlayback.Open(route with { ExistingDeviceId = null }, levels, Unexpected, Unexpected),
             "An absent cable fell back to the monitor");
+        Reject<InvalidOperationException>(() => MicrophonePlayback.Open(route with { ExistingMicrophoneId = null }, levels, Unexpected, Unexpected),
+            "A render endpoint without a selected capture partner was accepted as a microphone");
         Reject<InvalidOperationException>(() => MicrophonePlayback.Open(route with { MonitorDeviceId = route.ExistingDeviceId }, levels, Unexpected, Unexpected),
             "A duplicated monitor opened its endpoint twice");
         Check.That(attempts == 0, "Invalid routing opened an audio device before validation");

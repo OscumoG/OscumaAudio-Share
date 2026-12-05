@@ -167,7 +167,7 @@ internal static class SessionRoutingTests
     {
         public const string FailureMessage = "Synthetic delayed selected-device open failed";
         private AudioRoutingOptions route = new("headphones", false, null, false, null,
-            MicrophoneDestinationMode.ExistingDevice, "first-cable");
+            MicrophoneDestinationMode.ExistingDevice, "first-cable", ExistingMicrophoneId: "first-cable-capture");
         private readonly int[] opens = new int[3], active = new int[3], disposals = new int[3];
         private int gated, captureStarts;
         private long micBytes;
