@@ -1,0 +1,5 @@
+# These source snapshots have hashes of their original bytes (including CRLF).
+third_party/concentus/java/** -text
+docs/licenses/Concentus-LICENSE.txt -text
+ui/vendor/qrcode.js -text
+docs/licenses/QRCode-LICENSE.txt -text

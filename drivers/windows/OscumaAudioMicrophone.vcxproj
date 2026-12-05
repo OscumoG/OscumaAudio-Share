@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{5F20EB67-1656-4B84-A03C-426F54B7BD6A}</ProjectGuid>
+    <RootNamespace>OscumaAudioMicrophone</RootNamespace>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <KMDF_VERSION_MAJOR>1</KMDF_VERSION_MAJOR><KMDF_VERSION_MINOR>31</KMDF_VERSION_MINOR>
+    <WindowsTargetPlatformVersion>10.0.28000.0</WindowsTargetPlatformVersion>
+    <!-- WDK OSTargets.props: Windows 10 2004 (VB), matches KMDF 1.31 / INF. -->
+    <_NT_TARGET_VERSION>0xA000008</_NT_TARGET_VERSION>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <WindowsTargetPlatformMinVersion>10.0.19041.0</WindowsTargetPlatformMinVersion>
+    <DriverType>KMDF</DriverType><DriverTargetPlatform>Universal</DriverTargetPlatform>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)' != 'Debug'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>OscumaAudioMicrophone</TargetName>
+    <OutDir>$(ProjectDir)artifacts\bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir).build\obj\$(Platform)\$(Configuration)\</IntDir>
+    <SysvadRoot>$(ProjectDir).build\sysvad\</SysvadRoot>
+    <SignMode>Off</SignMode>
+    <EnableInf2Cat>false</EnableInf2Cat>
+    <!-- The x64 WDK NuGet package has no x86 StampInf. WDK's default path
+         depends on the MSBuild host architecture and is empty in an x86 host.
+         Select the restored x64 tool explicitly for both MSBuild hosts. -->
+    <InfToolPath>$(ProjectDir)packages\Microsoft.Windows.WDK.x64.10.0.28000.3231\c\bin\$(WindowsTargetPlatformVersion)\x64\</InfToolPath>
+    <InfToolArchitecture>Native64Bit</InfToolArchitecture>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(SysvadRoot);$(SysvadRoot)TabletAudioSample;$(SysvadRoot)EndpointsCommon;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_WIN32;UNICODE;_UNICODE;PC_IMPLEMENTATION;_USE_WAVERT_;_USE_IPortClsRuntimePower;_NEW_DELETE_OPERATORS_;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError>
+      <DisableSpecificWarnings>4595;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <ExceptionHandling>false</ExceptionHandling><RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <BufferSecurityCheck>true</BufferSecurityCheck>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>portcls.lib;stdunk.lib;libcntpr.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <Inf>
+      <SpecifyDriverVerDirectiveDate>true</SpecifyDriverVerDirectiveDate>
+      <DateStamp>12/03/2026</DateStamp>
+      <SpecifyDriverVerDirectiveVersion>true</SpecifyDriverVerDirectiveVersion>
+      <TimeStamp>0.1.0.4</TimeStamp>
+    </Inf>
+    <DriverSign><FileDigestAlgorithm>sha256</FileDigestAlgorithm></DriverSign>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="$(SysvadRoot)adapter.cpp" />
+    <ClCompile Include="$(SysvadRoot)basetopo.cpp" />
+    <ClCompile Include="$(SysvadRoot)common.cpp" />
+    <ClCompile Include="$(SysvadRoot)hw.cpp" />
+    <ClCompile Include="$(SysvadRoot)kshelper.cpp" />
+    <ClCompile Include="$(SysvadRoot)savedata.cpp" />
+    <ClCompile Include="$(SysvadRoot)ToneGenerator.cpp" />
+    <ClCompile Include="$(SysvadRoot)TabletAudioSample\micintopo.cpp" />
+    <ClCompile Include="$(SysvadRoot)EndpointsCommon\AudioModuleHelper.cpp" />
+    <ClCompile Include="$(SysvadRoot)EndpointsCommon\MiniportAudioEngineNode.cpp" />
+    <ClCompile Include="$(SysvadRoot)EndpointsCommon\MiniportStreamAudioEngineNode.cpp" />
+    <ClCompile Include="$(SysvadRoot)EndpointsCommon\mintopo.cpp" />
+    <ClCompile Include="$(SysvadRoot)EndpointsCommon\minwavert.cpp" />
+    <ClCompile Include="$(SysvadRoot)EndpointsCommon\minwavertstream.cpp" />
+    <ClCompile Include="$(SysvadRoot)EndpointsCommon\NewDelete.cpp" />
+    <ClCompile Include="src\OscumaMicKernel.cpp" />
+    <Inf Include="OscumaAudioMicrophone.inx" />
+    <FilesToPackage Include="$(TargetPath)" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="RequirePreparedSource" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(SysvadRoot)OSCUMA_PREPARED.json')" Text="Run python drivers/windows/prepare.py before MSBuild." />
+    <Error Condition="!Exists('$(InfToolPath)stampinf.exe')" Text="The pinned x64 WDK StampInf tool is missing. Run drivers/windows/build.ps1 to restore the required NuGet packages." />
+  </Target>
+</Project>

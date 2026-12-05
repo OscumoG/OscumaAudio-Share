@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_qr_title">Escanear QR del PC</string>
+    <string name="pairing_qr_pc_instruction">Abre Conexión en OscumaAudio Share de Windows.</string>
+    <string name="pairing_qr_frame_hint">Coloca el QR completo dentro del cuadrado, con su borde blanco.</string>
+    <string name="pairing_qr_focus_hint">Si no lo lee, agranda el QR en el PC y aleja un poco el teléfono para enfocar.</string>
+    <string name="pairing_qr_camera_permission">Autoriza la cámara para leer el QR. También puedes volver y pegar el código del PC.</string>
+    <string name="pairing_qr_cancel">Cancelar</string>
+</resources>

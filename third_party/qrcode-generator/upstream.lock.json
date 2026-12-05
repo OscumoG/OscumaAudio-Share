@@ -1,0 +1,18 @@
+{
+  "repository": "https://github.com/kazuhikoarase/qrcode-generator",
+  "commit": "83b7e8fe3fddd3b0368dbafd6ce56995bd25e3c8",
+  "license": "MIT",
+  "modifications": "None; exact upstream bytes.",
+  "files": [
+    {
+      "upstream": "js/dist/qrcode.js",
+      "local": "ui/vendor/qrcode.js",
+      "sha256": "79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c"
+    },
+    {
+      "upstream": "LICENSE",
+      "local": "docs/licenses/QRCode-LICENSE.txt",
+      "sha256": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c"
+    }
+  ]
+}

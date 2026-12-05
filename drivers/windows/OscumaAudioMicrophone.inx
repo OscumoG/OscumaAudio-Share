@@ -1,0 +1,92 @@
+; Copyright (c) OscumaAudio Share contributors. Licensed under MS-PL.
+; Capture-only PortCls/WaveRT software microphone. No render interfaces.
+[Version]
+Signature="$Windows NT$"
+Class=MEDIA
+ClassGUID={4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=12/03/2026,0.1.0.4
+CatalogFile=OscumaAudioMicrophone.cat
+PnpLockDown=1
+
+[Manufacturer]
+%Provider%=Oscuma,NTamd64.10.0...19041
+[Oscuma.NTamd64.10.0...19041]
+%DeviceName%=OscumaInstall,ROOT\OSCUMAAUDIO_MICROPHONE
+
+[SourceDisksNames]
+1=%DiskName%,,,
+[SourceDisksFiles]
+OscumaAudioMicrophone.sys=1
+[DestinationDirs]
+OscumaCopy=13
+[OscumaCopy]
+OscumaAudioMicrophone.sys
+
+[OscumaInstall.NT]
+Include=ks.inf,wdmaudio.inf
+Needs=KS.Registration,WDMAUDIO.Registration
+CopyFiles=OscumaCopy
+AddReg=OscumaAudioRegistry
+[OscumaAudioRegistry]
+HKR,,AssociatedFilters,,"wdmaud"
+HKR,,Driver,,OscumaAudioMicrophone.sys
+HKR,Drivers,SubClasses,,"wave,mixer"
+HKR,Drivers\wave\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\wave\wdmaud.drv,Description,,%DeviceName%
+HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\mixer\wdmaud.drv,Description,,%DeviceName%
+HKR,MediaCategories\{d48deb08-fd1c-4d1e-b821-9064d49ae96e},Name,,%DeviceName%
+
+[OscumaInstall.NT.Interfaces]
+AddInterface=%KSCATEGORY_AUDIO%,WaveMicIn,OscumaWave
+AddInterface=%KSCATEGORY_CAPTURE%,WaveMicIn,OscumaWave
+AddInterface=%KSCATEGORY_REALTIME%,WaveMicIn,OscumaWave
+AddInterface=%KSCATEGORY_AUDIO%,TopologyMicIn,OscumaTopology
+AddInterface=%KSCATEGORY_TOPOLOGY%,TopologyMicIn,OscumaTopology
+[OscumaWave]
+AddReg=OscumaWaveRegistry
+[OscumaWaveRegistry]
+HKR,,CLSID,,%ProxyCLSID%
+HKR,,FriendlyName,,%DeviceName%
+[OscumaTopology]
+AddReg=OscumaTopologyRegistry
+[OscumaTopologyRegistry]
+HKR,,CLSID,,%ProxyCLSID%
+HKR,,FriendlyName,,%DeviceName%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,"{00000000-0000-0000-0000-000000000000}"
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,1
+
+[OscumaInstall.NT.Services]
+AddService=OscumaAudioMicrophone,0x00000002,OscumaService
+[OscumaService]
+DisplayName=%DeviceName%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\OscumaAudioMicrophone.sys
+
+[OscumaInstall.NT.HW]
+AddReg=OscumaHardwareRegistry
+[OscumaHardwareRegistry]
+HKR,,DeviceType,0x00010001,0x0000001d
+; Audio clients need normal access. Injection additionally uses a PID/token lease.
+; Local authenticated apps may claim an idle endpoint; this is not a broker ACL.
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GRGWGX;;;BA)(A;;GRGWGX;;;AU)(A;;GRGWGX;;;RC)"
+
+[OscumaInstall.NT.Wdf]
+KmdfService=OscumaAudioMicrophone,OscumaWdf
+[OscumaWdf]
+KmdfLibraryVersion=1.31
+
+[Strings]
+Provider="OscumaAudio Share"
+DeviceName="OscumaAudio Microphone"
+DiskName="OscumaAudio Microphone driver"
+ProxyCLSID="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_CAPTURE="{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_REALTIME="{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
+KSCATEGORY_TOPOLOGY="{DDA54A40-1E4C-11D1-A050-405705C10000}"
+PKEY_AudioEndpoint_Association="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
+PKEY_AudioEndpoint_Supports_EventDriven_Mode="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"

@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../windows/StudioControlPolicy.cs" Link="StudioControlPolicy.cs" />
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="Concentus" Version="2.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../windows/Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="../windows/AudioRoutingOptions.cs" Link="AudioRoutingOptions.cs" />
+    <Compile Include="../windows/MicrophoneDestinations.cs" Link="MicrophoneDestinations.cs" />
+    <Compile Include="../windows/RoutingChangePolicy.cs" Link="RoutingChangePolicy.cs" />
+    <Compile Include="../windows/MicrophonePlayback.cs" Link="MicrophonePlayback.cs" />
+    <Compile Include="../windows/AudioLevels.cs" Link="AudioLevels.cs" />
+    <Compile Include="../windows/DspSettings.cs" Link="DspSettings.cs" />
+    <Compile Include="../windows/Pcm16Dsp.cs" Link="Pcm16Dsp.cs" />
+    <Compile Include="../windows/SessionStatistics.cs" Link="SessionStatistics.cs" />
+    <Compile Include="../windows/AudioQualitySettings.cs" Link="AudioQualitySettings.cs" />
+    <Compile Include="../windows/OpusWireCodec.cs" Link="OpusWireCodec.cs" />
+    <Compile Include="../windows/StudioPreferences.cs" Link="StudioPreferences.cs" />
+    <Compile Include="../windows/StudioRecording.cs" Link="StudioRecording.cs" />
+    <Compile Include="../windows/WebInterfacePolicy.cs" Link="WebInterfacePolicy.cs" />
+    <Compile Include="../windows/ProcessCapturePolicy.cs" Link="ProcessCapturePolicy.cs" />
+    <Compile Include="../windows/StartupEntryPolicy.cs" Link="StartupEntryPolicy.cs" />
+    <Compile Include="../windows/AudioSharePcmConverter.cs" Link="AudioSharePcmConverter.cs" />
+    <Compile Include="../windows/AudioShareCapturePump.cs" Link="AudioShareCapturePump.cs" />
+    <Compile Include="../windows/AppPreferences.cs" Link="AppPreferences.cs" />
+    <Compile Include="../windows/UsbAdbClient.cs" Link="UsbAdbClient.cs" />
+    <Compile Include="../windows/UsbAdbDiscovery.cs" Link="UsbAdbDiscovery.cs" />
+    <Compile Include="../windows/UsbAdbProcess.cs" Link="UsbAdbProcess.cs" />
+    <Compile Include="../windows/MicrophoneProtocol.cs" Link="MicrophoneProtocol.cs" />
+    <Compile Include="../scripts/windows/MicrophoneDriverInstaller.cs" Link="MicrophoneDriverInstaller.cs" />
+    <Compile Include="../windows/DuplexState.cs" Link="DuplexState.cs" />
+    <Compile Include="../windows/IAudioBackend.cs" Link="IAudioBackend.cs" />
+    <Compile Include="../windows/Session.cs" Link="Session.cs" />
+    <Compile Include="../windows/ServerIdentity.cs" Link="ServerIdentity.cs" />
+    <Compile Include="../windows/SessionResumePolicy.cs" Link="SessionResumePolicy.cs" />
+    <Compile Include="../windows/WindowsSessionStore.cs" Link="WindowsSessionStore.cs" />
+    <Compile Include="../windows/WindowsSingleInstance.cs" Link="WindowsSingleInstance.cs" />
+  </ItemGroup>
+</Project>

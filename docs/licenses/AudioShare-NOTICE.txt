@@ -1,0 +1,47 @@
+OscumaAudio Share: attribution for adapted Audio Share code
+
+This notice was prepared for the OscumaAudio Share distribution. The upstream
+revision identified below does not contain a separate NOTICE file.
+
+Audio Share
+Copyright 2022-2024 mkckr0 <https://github.com/mkckr0>
+Project: https://github.com/mkckr0/audio-share
+Upstream version/tag: 0.3.4 / v0.3.4
+Upstream commit: 342751fe675367483170b002ec6054e243966dc0
+License: Apache License, Version 2.0
+Full license: AudioShare-Apache-2.0.txt, distributed alongside this notice.
+
+OscumaAudio Share includes modified ports of the following upstream code:
+
+- server-core/src/win32/audio_manager_impl.cpp:
+  WASAPI endpoint capture, format interpretation and packet handling, adapted
+  to C# in AudioShareLoopbackCapture.cs, AudioSharePcmConverter.cs and
+  AudioShareCapturePump.cs.
+- android-app/app/src/main/java/io/github/mkckr0/audio_share_app/service/AudioPlayer.kt:
+  AudioTrack playback setup, audio writes, loudness effect and resource release,
+  adapted to Java in AudioSharePlayback.java and AudioShareLoudness.java;
+  minimum-buffer scaling is adapted in AudioSharePlaybackOptions.java.
+- android-app/app/src/main/java/io/github/mkckr0/audio_share_app/ui/screen/AudioScreen.kt
+  and android-app/app/src/main/res/values/values.xml:
+  playback setting ranges and defaults, adapted in AudioSharePlaybackOptions.java
+  and the corresponding controls in MainActivity.java.
+
+Modifications by the OscumaAudio Share project include integration with its
+existing OAS1 authenticated TLS session, independent microphone and playback
+workers, PCM conversion to its network format, bounded packet processing,
+cancellation, silence handling, preference validation and Android playback
+controls. The default Android playback buffer multiplier is 2 in this port;
+the referenced upstream default is 1. Loudness enhancement remains disabled
+by default.
+
+The original copyright and license notices are retained in adapted source
+files, together with notices identifying the modifications. Exact upstream
+file hashes and mappings are recorded in third_party/audio-share/upstream.lock.json
+in the OscumaAudio Share source repository. Integration details are documented
+in docs/audio-share-integration.md.
+
+Audio Share's upstream networking, desktop UI, Android Compose UI framework,
+application assets and bundled dependency graph are not included by this port.
+The integrated applications use the OscumaAudio Share protocol and pairing.
+This distribution is maintained by the OscumaAudio Share project and does not
+claim to be an official Audio Share release.

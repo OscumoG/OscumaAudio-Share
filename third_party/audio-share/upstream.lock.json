@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "repository": "https://github.com/mkckr0/audio-share",
+    "commit": "342751fe675367483170b002ec6054e243966dc0",
+    "tag": "v0.3.4",
+    "version": "0.3.4",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2022-2024 mkckr0 <https://github.com/mkckr0>",
+    "notice_file": null
+  },
+  "hash_algorithm": "SHA-256",
+  "hash_scope": "Exact upstream file bytes, without newline or encoding normalization",
+  "sources": [
+    {
+      "path": "LICENSE",
+      "kind": "license",
+      "size_bytes": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "VERSION",
+      "kind": "version",
+      "size_bytes": 5,
+      "sha256": "b8fb78a7b353142bde1fe524a8b70177586d0a5d2ee980215841e2a4798f6c1b"
+    },
+    {
+      "path": "server-core/src/win32/audio_manager_impl.cpp",
+      "kind": "code",
+      "size_bytes": 19889,
+      "sha256": "a769251453968317e7ceac822e7a4abf649c3e42d4733a2fbd46bcedcf609010"
+    },
+    {
+      "path": "android-app/app/src/main/java/io/github/mkckr0/audio_share_app/service/AudioPlayer.kt",
+      "kind": "code",
+      "size_bytes": 13839,
+      "sha256": "75012ec4742515e6e518dedd095a5708a6fd3f7b97790a884c19109f3355faf5"
+    },
+    {
+      "path": "android-app/app/src/main/java/io/github/mkckr0/audio_share_app/ui/screen/AudioScreen.kt",
+      "kind": "code",
+      "size_bytes": 3134,
+      "sha256": "1a525f796780851b21a64f3ef8f1af75fbd2b7ce60a431fca30a82102a59a5f2"
+    },
+    {
+      "path": "android-app/app/src/main/res/values/values.xml",
+      "kind": "resource",
+      "size_bytes": 1372,
+      "sha256": "872fa7fc9e7a6236e0993d93e02427e6e1efe1374a09ce853e314aed38ac0063"
+    }
+  ],
+  "adaptations": [
+    {
+      "path": "windows/AudioShareLoopbackCapture.cs",
+      "upstream_sources": [
+        "server-core/src/win32/audio_manager_impl.cpp"
+      ],
+      "upstream_symbols": [
+        "audio_manager::do_loopback_recording"
+      ],
+      "modifications": [
+        "C# port using the existing NAudio WASAPI interfaces",
+        "Explicit selected endpoint and integration with IAudioCapture",
+        "Owned worker, cancellation and error propagation without process termination"
+      ]
+    },
+    {
+      "path": "windows/AudioSharePcmConverter.cs",
+      "upstream_sources": [
+        "server-core/src/win32/audio_manager_impl.cpp"
+      ],
+      "upstream_symbols": [
+        "set_format"
+      ],
+      "modifications": [
+        "PCM format interpretation ported from set_format",
+        "Added PCM decoding, channel adaptation and continuous NAudio WDL resampling to OAS1 PCM16 stereo at 48000 Hz"
+      ]
+    },
+    {
+      "path": "windows/AudioShareCapturePump.cs",
+      "upstream_sources": [
+        "server-core/src/win32/audio_manager_impl.cpp"
+      ],
+      "upstream_symbols": [
+        "audio_manager::do_loopback_recording: GetNextPacketSize/GetBuffer/ReleaseBuffer"
+      ],
+      "modifications": [
+        "Separated packet acquisition and release for testing",
+        "Added bounded draining, cancellation and silence handling"
+      ]
+    },
+    {
+      "path": "android/app/src/main/java/com/oscuma/audioshare/AudioSharePlayback.java",
+      "upstream_sources": [
+        "android-app/app/src/main/java/io/github/mkckr0/audio_share_app/service/AudioPlayer.kt"
+      ],
+      "upstream_symbols": [
+        "NetClientCallBack.onReceiveAudioFormat",
+        "NetClientCallBack.onReceiveAudioData",
+        "AudioPlayer.handleRelease"
+      ],
+      "modifications": [
+        "Java port integrated as AudioDevices.Speaker on the existing playback worker",
+        "OAS1 fixed PCM16 stereo at 48000 Hz instead of the upstream network format negotiation",
+        "Nonblocking write counts are returned to the existing session worker",
+        "Retains live playback volume and independent microphone lifecycle"
+      ]
+    },
+    {
+      "path": "android/app/src/main/java/com/oscuma/audioshare/AudioShareLoudness.java",
+      "upstream_sources": [
+        "android-app/app/src/main/java/io/github/mkckr0/audio_share_app/service/AudioPlayer.kt"
+      ],
+      "upstream_symbols": [
+        "NetClientCallBack.onReceiveAudioFormat: LoudnessEnhancer setup",
+        "AudioPlayer.handleRelease: effect release"
+      ],
+      "modifications": [
+        "Separated effect creation, target gain, enable and release behind a testable interface",
+        "Live effect updates and unavailable-device handling without failing playback"
+      ]
+    },
+    {
+      "path": "android/app/src/main/java/com/oscuma/audioshare/AudioSharePlaybackOptions.java",
+      "upstream_sources": [
+        "android-app/app/src/main/java/io/github/mkckr0/audio_share_app/service/AudioPlayer.kt",
+        "android-app/app/src/main/java/io/github/mkckr0/audio_share_app/ui/screen/AudioScreen.kt",
+        "android-app/app/src/main/res/values/values.xml"
+      ],
+      "upstream_symbols": [
+        "NetClientCallBack.onReceiveAudioFormat: minimum buffer sizing",
+        "AudioConfigKeys.BUFFER_SCALE range",
+        "AudioConfigKeys.LOUDNESS_ENHANCER range",
+        "default_buffer_scale",
+        "default_loudness_enhancer"
+      ],
+      "modifications": [
+        "Java immutable snapshots and validated persisted settings",
+        "Buffer multiplier 1 to 10, default changed from 1 upstream to 2",
+        "Loudness 0 to 3000 mB in steps of 100 mB; default remains 0",
+        "Bounded frame-aligned buffer sizing added for the OscumaAudio Share playback contract"
+      ]
+    },
+    {
+      "path": "android/app/src/main/java/com/oscuma/audioshare/MainActivity.java",
+      "upstream_sources": [
+        "android-app/app/src/main/java/io/github/mkckr0/audio_share_app/ui/screen/AudioScreen.kt",
+        "android-app/app/src/main/res/values/values.xml"
+      ],
+      "upstream_symbols": [
+        "AudioScreen buffer scale and loudness controls"
+      ],
+      "modifications": [
+        "Playback controls adapted to the existing Java Activity UI",
+        "Existing microphone, connection controls and consent flow retained",
+        "Credits expose packaged Audio Share attribution and full license"
+      ]
+    }
+  ],
+  "license_copy": "docs/licenses/AudioShare-Apache-2.0.txt",
+  "distribution_notice": "docs/licenses/AudioShare-NOTICE.txt",
+  "integration_guide": "docs/audio-share-integration.md",
+  "preserved_oscuma_components": [
+    "OAS1 authenticated TLS protocol and pairing",
+    "Independent microphone and desktop audio directions",
+    "ProcessLoopbackCapture own-process exclusion",
+    "Existing microphone routes and independent monitor",
+    "Existing Wi-Fi Direct and USB transports"
+  ],
+  "additional_existing_library_notice": {
+    "library": "NAudio.Core",
+    "version": "2.2.1",
+    "member": "NAudio.Dsp.WdlResampler",
+    "source_url": "https://github.com/naudio/NAudio/blob/v2.2.1/NAudio.Core/Dsp/WdlResampler.cs",
+    "source_git_blob_sha": "2693401f53e8d8a4934cb93ff128cc028e37bac8",
+    "notice_copy": "docs/licenses/NAudio-WDL-LICENSE.txt",
+    "source_copied": false
+  }
+}
